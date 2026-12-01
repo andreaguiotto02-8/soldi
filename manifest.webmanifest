@@ -1,10 +1,21 @@
 {
   "name": "Soldi - spese e investimenti",
   "short_name": "Soldi",
+  "id": "./",
   "start_url": "./#oggi",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f3f5f4",
   "theme_color": "#0f6b4f",
-  "icons": [{ "src": "icona.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+  "icons": [{ "src": "icona.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }],
+  "share_target": {
+    "action": "./condividi",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        { "name": "estratto", "accept": ["application/pdf", ".pdf", "text/csv", ".csv", "text/plain", "image/*"] }
+      ]
+    }
+  }
 }

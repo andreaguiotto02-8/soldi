@@ -1,8 +1,9 @@
 'use strict';
 // Rende l'app utilizzabile anche senza rete. Cambiare VERSIONE a ogni aggiornamento dei file.
 // Nota: qui passano solo i file dell'app; gli estratti conto non passano mai dalla rete.
-const VERSIONE = 'soldi-v1.0.0';
-const FILE = ['./', './index.html', './style.css', './app.js', './motore.js', './lettori.js', './grafici.js', './finti.js', './manifest.webmanifest', './icona.svg', './vendor/pdf.min.mjs', './vendor/pdf.worker.min.mjs'];
+// Le richieste a Claude (altro sito) non vengono toccate né salvate qui.
+const VERSIONE = 'soldi-v1.1.0';
+const FILE = ['./', './index.html', './style.css', './app.js', './motore.js', './consigli.js', './lettori.js', './grafici.js', './finti.js', './manifest.webmanifest', './icona.svg', './vendor/pdf.min.mjs', './vendor/pdf.worker.min.mjs'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSIONE).then(c => c.addAll(FILE)).then(() => self.skipWaiting()));

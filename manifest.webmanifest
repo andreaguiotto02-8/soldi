@@ -1,0 +1,10 @@
+{
+  "name": "Soldi - spese e investimenti",
+  "short_name": "Soldi",
+  "start_url": "./#oggi",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f4",
+  "theme_color": "#0f6b4f",
+  "icons": [{ "src": "icona.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

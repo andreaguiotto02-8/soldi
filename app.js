@@ -8,7 +8,7 @@ import { estrattoFinto } from './finti.js';
 import { linee, colonne, attivaGrafici } from './grafici.js';
 import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from './consigli.js';
 
-export const VERSIONE = '1.1.0';
+export const VERSIONE = '1.2.0';
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
 const chiaveClaude = () => { try { return localStorage.getItem(CHIAVE_CLAUDE) || ''; } catch { return ''; } };
@@ -42,6 +42,7 @@ export function disegna() {
   const pagine = { oggi: pOggi, spese: pSpese, investimenti: pInvestimenti, obiettivi: pObiettivi, dati: pDati };
   main().innerHTML = (pagine[v] || pOggi)();
   attivaGrafici(main());
+  if (v === 'dati') mostraNovita();
 }
 
 const scheda = (titolo, corpo, classe = '') => `<section class="scheda ${classe}">${titolo ? `<h2>${titolo}</h2>` : ''}${corpo}</section>`;
@@ -328,6 +329,7 @@ function pDati() {
       <p class="nota">Una volta al mese: scarica l'estratto conto da Trade Republic e caricalo qui. Il file viene letto su questo telefono e non va da nessuna parte.</p>
       ${comeScaricare()}<h3>File caricati</h3>${files}
       ${stato.demo ? '<button class="bottone secondario" data-az="togli-finti">Togli i dati finti</button>' : `<button class="bottone secondario" data-az="finti">Prova con dati finti</button>`}`) +
+    scheda('Dal menu «Condividi»', `<p>Da Trade Republic genera l'estratto conto (PDF), tocca <b>Condividi</b> e scegli <b>Soldi</b>: lo legge subito. Funziona solo con Soldi installata sul telefono (Chrome → ⋮ → «Aggiungi a schermata Home» / «Installa app»). Il file resta sul telefono e viene tolto appena letto.</p>`) +
     scheda('Stipendio', A.stip && A.stip.trovato
       ? `<p>Trovato da solo: <b>${esc(A.stip.nome)}</b>, circa ${euro(A.stip.importo)} verso il giorno ${A.stip.giorno} di ogni mese (${A.stip.volte} volte).</p>`
       : `<p>Non ancora trovato nell'estratto conto (servono 2 mesi con lo stipendio). Se vuoi, scrivilo tu: serve solo finché l'app non lo trova da sola.</p>
@@ -344,7 +346,15 @@ function pDati() {
       <li>🔔 Niente notifiche sul telefono: per mandarle servirebbe un server che conosce i tuoi dati. Gli avvisi li trovi aprendo la schermata <b>Oggi</b>.</li>
       <li>📈 I prezzi dei titoli non vengono scaricati (direbbe a un servizio esterno cosa possiedi): il valore di oggi lo scrivi tu, se vuoi.</li>
       <li>ℹ️ ${AVVERTENZA}</li></ul>`) +
+    scheda('Novità', '<div id="novita" class="piccolo">…</div>') +
     `<p class="versione-piede">Soldi v${VERSIONE} · solo Trade Republic</p>`;
+}
+async function mostraNovita() {
+  const el = document.getElementById('novita'); if (!el) return;
+  try {
+    const l = await (await fetch('./novita.json')).json();
+    el.innerHTML = l.map(n => `<p><b>v${esc(n.ver)}</b> · ${esc(n.il)}</p><ul class="punti">${n.cosa.map(c => `<li>${esc(c)}</li>`).join('')}</ul>`).join('');
+  } catch { el.textContent = 'Non riesco a leggere le novità.'; }
 }
 
 // ---------- azioni ----------
@@ -355,6 +365,7 @@ async function importa(files) {
   avviso('Sto leggendo…');
   for (const f of files) {
     try {
+      if (/^image\//.test(f.type) || /\.(png|jpe?g|webp|heic)$/i.test(f.name || '')) throw new Error('è una foto, non un estratto conto: da Trade Republic condividi il file PDF dell\'estratto.');
       const movs = await leggiFile(f);
       const date = movs.map(m => m.data).sort();
       info.push({ nome: f.name, da: date[0], a: date[date.length - 1], n: movs.length, il: new Date().toISOString() });
@@ -444,4 +455,25 @@ window.addEventListener('hashchange', () => { disegna(); window.scrollTo(0, 0); 
 
 document.getElementById('versione').textContent = 'v' + VERSIONE;
 disegna();
+
+// File arrivato dal menu "Condividi" di Android: lo prendo dalla memoria privata del telefono, lo leggo e lo cancello.
+async function riceviCondivisi() {
+  const q = new URLSearchParams(location.search).get('condiviso');
+  if (q === null) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  if (q !== '1' || !('caches' in window)) { avviso('Non ho ricevuto nessun file. Riprova a condividere l\'estratto conto.'); return; }
+  const files = [];
+  try {
+    const c = await caches.open('condiviso-soldi');
+    for (const k of await c.keys()) {
+      const r = await c.match(k);
+      const nome = decodeURIComponent(r.headers.get('X-Nome') || 'estratto');
+      files.push(new File([await r.blob()], nome, { type: r.headers.get('Content-Type') || '' }));
+    }
+    for (const k of await c.keys()) await c.delete(k);
+  } catch {}
+  if (!files.length) { avviso('Non ho ricevuto nessun file. Riprova a condividere l\'estratto conto.'); return; }
+  await importa(files);
+}
+riceviCondivisi();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});

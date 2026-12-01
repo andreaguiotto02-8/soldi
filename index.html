@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Blocco di sicurezza: l'app può parlare SOLO con il proprio sito. Nessun dato può uscire verso altri servizi. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f6b4f">
+<title>Soldi</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icona.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icona.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>💶 Soldi</h1>
+  <span id="versione" class="versione"></span>
+  <a href="#dati" class="dati" aria-label="Dati e caricamento">⚙️ Dati</a>
+</header>
+<div id="banner-finti" class="banner" hidden>Stai guardando dati <b>FINTI</b>, inventati per provare. <a href="#dati">Carica il tuo estratto conto</a></div>
+<main id="principale"><p class="scheda">Caricamento…</p></main>
+<div id="toast" class="toast" role="status" hidden></div>
+<nav>
+  <a href="#oggi">☀️<span>Oggi</span></a>
+  <a href="#spese">🧾<span>Spese</span></a>
+  <a href="#investimenti">📈<span>Investimenti</span></a>
+  <a href="#obiettivi">🎯<span>Obiettivi</span></a>
+</nav>
+<script type="module" src="app.js"></script>
+</body>
+</html>

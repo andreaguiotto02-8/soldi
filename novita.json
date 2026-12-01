@@ -1,0 +1,5 @@
+[
+ { "ver": "1.2.0", "il": "2026-12-01", "cosa": ["Soldi compare nel menu «Condividi» del telefono: da Trade Republic condividi l'estratto conto (PDF) e scegli Soldi, che lo legge subito.", "Funziona solo con l'app installata sul telefono («Aggiungi a schermata Home»). Il file resta sul telefono e viene tolto appena letto."] },
+ { "ver": "1.1.0", "il": "2026-12-01", "cosa": ["Consigli di Claude sugli investimenti, solo se premi il pulsante e solo con totali arrotondati."] },
+ { "ver": "1.0.0", "il": "2026-12-01", "cosa": ["Prima versione: spese, investimenti e obiettivi da Trade Republic."] }
+]

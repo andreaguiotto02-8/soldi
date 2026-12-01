@@ -47,6 +47,10 @@ p { margin: .4rem 0; }
 .bottone.secondario { background: var(--accento-chiaro); color: var(--accento); }
 .bottone.pericolo { background: transparent; color: var(--rosso); border: 1px solid var(--rosso); }
 .bottone.piccolo { padding: .35rem .7rem; font-size: .85rem; }
+a.bottone { text-decoration: none; }
+.bottone:disabled { opacity: .6; cursor: wait; }
+pre.domanda { white-space: pre-wrap; font: inherit; font-size: .85rem; background: var(--accento-chiaro); padding: .6rem; border-radius: 10px; }
+.risposta-claude { border-left: 3px solid var(--accento); padding-left: .7rem; margin: .7rem 0; }
 .mini { border: 1px solid var(--bordo); background: transparent; color: var(--testo2); border-radius: 6px; font-size: .75rem; padding: 0 .4rem; cursor: pointer; }
 .form { display: grid; gap: .5rem; margin: .5rem 0; }
 .form.in-linea { grid-template-columns: 1fr auto; align-items: end; }

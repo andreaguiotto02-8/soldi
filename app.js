@@ -1,13 +1,18 @@
 // Soldi — spese e investimenti (prima versione, solo Trade Republic).
-// I dati restano SOLO in questo browser (memoria del telefono). Nessun invio a server, nessuna IA.
+// I dati restano SOLO in questo browser (memoria del telefono). Unica eccezione, solo se Otto preme il pulsante:
+// i consigli sugli investimenti, che mandano a Claude un riassunto di soli totali arrotondati (vedi consigli.js).
 'use strict';
 import * as M from './motore.js';
 import { leggiFile } from './lettori.js';
 import { estrattoFinto } from './finti.js';
 import { linee, colonne, attivaGrafici } from './grafici.js';
+import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from './consigli.js';
 
-export const VERSIONE = '1.0.0';
+export const VERSIONE = '1.1.0';
 const CHIAVE = 'soldi.dati.v1';
+const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
+const chiaveClaude = () => { try { return localStorage.getItem(CHIAVE_CLAUDE) || ''; } catch { return ''; } };
+let inAttesa = false;
 const { euro, dataBreve, dataLunga, nomeMese } = M;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const AVVERTENZA = 'Queste sono informazioni e calcoli fatti sui tuoi dati, non consigli finanziari personalizzati. Prima di investire, valuta tu (o con un consulente) rischi e costi. L\'app non compra, non vende e non sposta mai soldi.';
@@ -220,7 +225,40 @@ function pInvestimenti() {
       ${riga('se rende il 2% all\'anno', euro(r(2), true))}${riga('se rende il 5% all\'anno', euro(r(5), true))}${riga('se rende il 7% all\'anno', euro(r(7), true))}
       <p class="nota">Esempi di calcolo, non previsioni: i mercati possono anche scendere.</p>`);
   }
-  return `<p class="avvertenza">ℹ️ ${AVVERTENZA}</p>` + scheda('Investimenti', tiles + graf) + scheda('I tuoi titoli', pos) + grafInt + proiezione;
+  return `<p class="avvertenza">ℹ️ ${AVVERTENZA}</p>` + scheda('Investimenti', tiles + graf) + scheda('I tuoi titoli', pos) + grafInt + proiezione + consigliClaude();
+}
+
+function consigliClaude() {
+  const domanda = testoDomanda(totaliPerConsigli(A, stato));
+  const ultimo = stato.consiglio;
+  const ha = !!chiaveClaude();
+  const risposta = ultimo ? `<div class="risposta-claude"><p class="nota">Risposta del ${dataLunga(ultimo.data)}${ultimo.domanda !== domanda ? ' (i tuoi numeri nel frattempo sono cambiati: puoi chiedere di nuovo)' : ''}</p>${rispostaInHtml(ultimo.testo, esc)}</div>` : '';
+  return scheda('🤖 Consigli di Claude (facoltativo)', `
+    <p class="piccolo">Claude, un'intelligenza artificiale, legge un <b>riassunto con soli totali arrotondati</b> e ti dà qualche spunto sui tuoi investimenti e sul risparmio.</p>
+    <p class="privacy">🔒 Non escono: movimenti, negozi, nomi dei titoli, date, nomi degli obiettivi, dati del conto. Parte qualcosa solo quando premi il pulsante.</p>
+    <details class="aiuto"><summary>Leggi esattamente cosa viene mandato</summary><pre class="domanda">${esc(domanda)}</pre></details>
+    ${risposta}
+    ${ha ? `<button class="bottone" data-az="chiedi-claude" ${inAttesa ? 'disabled' : ''}>${inAttesa ? 'Claude sta pensando…' : ultimo ? 'Chiedi di nuovo a Claude' : 'Chiedi a Claude'}</button>` : ''}
+    <details class="aiuto" ${ha ? '' : 'open'}><summary>${ha ? 'Altro modo, o cambia la chiave' : 'Come si usa'}</summary>
+      <p><b>Modo gratis:</b> copia il riassunto, apri l'app o il sito di Claude e incollalo in una nuova chat.</p>
+      <button class="bottone secondario" data-az="copia-domanda">📋 Copia il riassunto</button>
+      <a class="bottone secondario" href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Apri Claude</a>
+      <p><b>Modo diretto (dentro l'app):</b> serve una chiave personale di Claude, creata su console.anthropic.com. Ogni domanda costa pochi centesimi, pagati dal credito che ricarichi lì. La chiave resta solo su questo telefono e non va nella copia di sicurezza.</p>
+      <form data-form="chiave-claude" class="form in-linea"><label>Chiave di Claude<input name="chiave" type="password" autocomplete="off" placeholder="${ha ? 'salvata ✓ (scrivine una nuova per cambiarla)' : 'sk-ant-…'}"></label><button class="bottone piccolo">Salva</button>${ha ? '<button type="button" class="mini" data-az="togli-chiave">togli la chiave</button>' : ''}</form>
+    </details>
+    <p class="nota">Le risposte di Claude possono sbagliare: sono spunti per ragionare, non consigli finanziari personalizzati. L'app non compra e non vende mai niente.</p>`);
+}
+
+async function chiediConsiglio() {
+  if (inAttesa) return;
+  const domanda = testoDomanda(totaliPerConsigli(A, stato));
+  inAttesa = true; disegna();
+  try {
+    const testo = await chiediAClaude(chiaveClaude(), domanda);
+    stato.consiglio = { testo, domanda, data: M.oggiISO() };
+    salva(); avviso('Ecco i consigli di Claude.');
+  } catch (err) { avviso(err.message || 'Qualcosa è andato storto.'); }
+  finally { inAttesa = false; if (vista() === 'investimenti') disegna(); }
 }
 
 // ---------- OBIETTIVI ----------
@@ -300,7 +338,8 @@ function pDati() {
       <label class="bottone secondario">Ripristina da una copia<input type="file" accept=".json,application/json" data-ripristina hidden></label>
       <button class="bottone pericolo" data-az="cancella">Cancella tutti i dati dell'app</button>`) +
     scheda('Privacy e limiti', `<ul class="punti">
-      <li>🔒 Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server, non usa IA e non manda dati a nessuno (è bloccata anche tecnicamente: può parlare solo con il proprio sito).</li>
+      <li>🔒 Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server e non manda i tuoi dati a nessuno (è bloccata anche tecnicamente: può parlare solo con il proprio sito e con Claude).</li>
+      <li>🤖 Unica eccezione, solo se premi «Chiedi a Claude» nella schermata Investimenti: parte un riassunto di <b>soli totali arrotondati</b>, che puoi leggere prima. Niente movimenti, negozi, nomi o date.</li>
       <li>🚫 L'app non entra nel conto e non muove soldi: legge solo il file che carichi tu.</li>
       <li>🔔 Niente notifiche sul telefono: per mandarle servirebbe un server che conosce i tuoi dati. Gli avvisi li trovi aprendo la schermata <b>Oggi</b>.</li>
       <li>📈 I prezzi dei titoli non vengono scaricati (direbbe a un servizio esterno cosa possiedi): il valore di oggi lo scrivi tu, se vuoi.</li>
@@ -355,7 +394,12 @@ document.addEventListener('click', e => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `soldi-copia-${M.oggiISO()}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } else if (az === 'cancella') {
-    if (confirm('Cancello tutti i dati di questa app da questo telefono? (Gli estratti conto originali non vengono toccati.)')) { stato = vuoto(); salva(); location.hash = '#oggi'; disegna(); avviso('Dati cancellati.'); }
+    if (confirm('Cancello tutti i dati di questa app da questo telefono? (Gli estratti conto originali non vengono toccati.)')) { stato = vuoto(); salva(); try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} location.hash = '#oggi'; disegna(); avviso('Dati cancellati.'); }
+  } else if (az === 'chiedi-claude') chiediConsiglio();
+  else if (az === 'togli-chiave') { try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} disegna(); avviso('Chiave tolta da questo telefono.'); }
+  else if (az === 'copia-domanda') {
+    const t = testoDomanda(totaliPerConsigli(A, stato));
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => avviso('Riassunto copiato: incollalo in una chat con Claude.'), () => avviso('Non riesco a copiare: apri «Leggi esattamente cosa viene mandato» e copialo a mano.'));
   }
 });
 document.addEventListener('change', async e => {
@@ -388,6 +432,11 @@ document.addEventListener('submit', e => {
   else if (tipo === 'stipendio') { stato.impostazioni.stipendioImporto = numero(d.importo); stato.impostazioni.stipendioGiorno = Math.min(31, Math.max(1, parseInt(d.giorno) || 0)) || null; avviso('Salvato.'); }
   else if (tipo === 'obiettivo') { const c = numero(d.cifra); if (!c) return avviso('Scrivi la cifra.'); stato.obiettivi.push({ id: 'o' + Date.now(), nome: d.nome, cifra: c, data: d.data || null, messi: 0 }); }
   else if (tipo === 'messi') { const o = stato.obiettivi.find(x => x.id === f.dataset.id); if (o) o.messi = numero(d.messi) || 0; }
+  else if (tipo === 'chiave-claude') {
+    const k = String(d.chiave || '').trim();
+    if (!/^sk-ant-[\w-]{20,}$/.test(k)) return avviso('Non sembra una chiave di Claude (inizia con sk-ant-).');
+    try { localStorage.setItem(CHIAVE_CLAUDE, k); avviso('Chiave salvata solo su questo telefono.'); } catch { return avviso('Non riesco a salvare la chiave.'); }
+  }
   else if (tipo === 'calcolo') { stato.calcolo = { iniziale: numero(d.iniziale) || 0, mensile: numero(d.mensile) || 0, tasso: Math.min(30, Math.max(-10, numero(d.tasso) || 0)), anni: Math.min(60, Math.max(1, parseInt(d.anni) || 10)) }; }
   salva(); disegna();
 });

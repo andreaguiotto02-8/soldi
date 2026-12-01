@@ -1,0 +1,398 @@
+// Soldi — spese e investimenti (prima versione, solo Trade Republic).
+// I dati restano SOLO in questo browser (memoria del telefono). Nessun invio a server, nessuna IA.
+'use strict';
+import * as M from './motore.js';
+import { leggiFile } from './lettori.js';
+import { estrattoFinto } from './finti.js';
+import { linee, colonne, attivaGrafici } from './grafici.js';
+
+export const VERSIONE = '1.0.0';
+const CHIAVE = 'soldi.dati.v1';
+const { euro, dataBreve, dataLunga, nomeMese } = M;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const AVVERTENZA = 'Queste sono informazioni e calcoli fatti sui tuoi dati, non consigli finanziari personalizzati. Prima di investire, valuta tu (o con un consulente) rischi e costi. L\'app non compra, non vende e non sposta mai soldi.';
+
+// ---------- stato ----------
+function vuoto() { return { movimenti: [], file: [], regole: {}, impostazioni: {}, obiettivi: [], valori: {}, saldoManuale: null, demo: false }; }
+let stato = carica();
+function carica() { try { return Object.assign(vuoto(), JSON.parse(localStorage.getItem(CHIAVE)) || {}); } catch { return vuoto(); } }
+function salva() { try { localStorage.setItem(CHIAVE, JSON.stringify(stato)); } catch (e) { avviso('Memoria del telefono piena: non riesco a salvare.'); } }
+
+let A = null; // analisi corrente
+let meseScelto = null, filtroCat = '';
+
+// ---------- interfaccia ----------
+const main = () => document.getElementById('principale');
+function avviso(testo) {
+  const t = document.getElementById('toast'); t.textContent = testo; t.hidden = false;
+  clearTimeout(avviso.t); avviso.t = setTimeout(() => t.hidden = true, 4500);
+}
+function vista() { return (location.hash || '#oggi').slice(1).split('?')[0]; }
+
+export function disegna() {
+  A = M.analizza(stato);
+  const v = vista();
+  for (const a of document.querySelectorAll('nav a')) a.classList.toggle('attiva', a.getAttribute('href') === '#' + v);
+  document.getElementById('banner-finti').hidden = !stato.demo;
+  const pagine = { oggi: pOggi, spese: pSpese, investimenti: pInvestimenti, obiettivi: pObiettivi, dati: pDati };
+  main().innerHTML = (pagine[v] || pOggi)();
+  attivaGrafici(main());
+}
+
+const scheda = (titolo, corpo, classe = '') => `<section class="scheda ${classe}">${titolo ? `<h2>${titolo}</h2>` : ''}${corpo}</section>`;
+const riga = (sx, dx, classe = '') => `<div class="riga ${classe}"><span>${sx}</span><b>${dx}</b></div>`;
+const icone = { attenzione: '⚠️', info: 'ℹ️', buono: '✅' };
+const etichette = { attenzione: 'Attenzione', info: 'Info', buono: 'Bene' };
+
+function benvenuto() {
+  return scheda('Benvenuto', `
+    <p>Questa app legge l'<b>estratto conto di Trade Republic</b> e da sola trova stipendio, spese fisse, abbonamenti e investimenti.
+    Ti dice quanto puoi spendere oggi, dove vanno i soldi e ti avvisa delle spese strane.</p>
+    <p class="privacy">🔒 I dati restano solo su questo telefono. Non vengono mandati a nessuno.</p>
+    <label class="bottone grande">📄 Carica l'estratto conto (PDF o CSV)<input type="file" accept=".pdf,.csv,.txt,application/pdf,text/csv" multiple data-carica hidden></label>
+    <button class="bottone secondario" data-az="finti">Prova con dati finti</button>
+    ${comeScaricare()}`);
+}
+function comeScaricare() {
+  return `<details class="aiuto"><summary>Come scarico l'estratto conto da Trade Republic?</summary>
+    <ol><li>Apri l'app Trade Republic e tocca il tuo <b>profilo</b> (in alto a destra).</li>
+    <li>Cerca la voce dei <b>documenti</b> o dell'<b>attività del conto</b> e apri l'<b>Estratto conto</b> (se puoi, scegli il periodo dell'ultimo anno: così l'app trova subito spese fisse e abitudini).</li>
+    <li>Salvalo sul telefono (Condividi → Salva su File) e qui premi <b>Carica</b>. Puoi caricare anche più file insieme, uno per mese.</li>
+    <li>Se trovi «Esporta transazioni» (file CSV) va bene anche quello.</li></ol>
+    <p>Caricare lo stesso mese due volte non crea doppioni.</p></details>`;
+}
+
+// ---------- OGGI ----------
+function pOggi() {
+  if (!stato.movimenti.length) return benvenuto();
+  const avvisi = M.avvisiDiOggi(A, stato);
+  let testa;
+  if (A.saldo == null) {
+    testa = scheda('Oggi', `<p>L'estratto conto non ha il saldo. Scrivi quanto hai sul conto adesso e calcolo quanto puoi spendere al giorno.</p>${formSaldo()}`);
+  } else {
+    const fine = A.stip ? `fino allo stipendio del ${dataBreve(A.fineCiclo)}` : `fino a fine mese`;
+    testa = scheda('', `
+      <p class="piccolo">Oggi, ${dataLunga(A.oggi)}, puoi spendere circa</p>
+      <p class="numerone ${A.liberi < 0 ? 'rosso' : ''}">${euro(A.perGiorno, true)}<small> al giorno</small></p>
+      <p class="piccolo">${fine} (${A.giorniRimasti} ${A.giorniRimasti === 1 ? 'giorno' : 'giorni'})${A.spesoOggi ? ` · oggi hai già segnato ${euro(A.spesoOggi)}` : ''}</p>
+      <div class="conto">
+        ${riga('Sul conto', euro(A.saldo))}
+        <div class="nota">${esc(A.saldoNota)}</div>
+        ${riga('− spese fisse in arrivo', euro(A.fisseDaPagare))}
+        ${riga('− risparmio del mese ancora da mettere da parte', euro(A.risparmioMancante))}
+        ${riga('= liberi da spendere', euro(A.liberi), 'totale')}
+      </div>
+      <details class="aiuto"><summary>Aggiorna il saldo o segna una spesa</summary>
+        ${formSaldo()}
+        <form data-form="spesa" class="form">
+          <label>Ho speso (€)<input name="importo" inputmode="decimal" required placeholder="12,50"></label>
+          <label>Per cosa<input name="descr" placeholder="es. pizza"></label>
+          <label>Categoria<select name="cat">${M.CATEGORIE.map(c => `<option>${c}</option>`).join('')}</select></label>
+          <button class="bottone">Segna</button>
+          <p class="nota">Le spese segnate a mano spariscono da sole quando carichi l'estratto conto di quei giorni (così non contano due volte).</p>
+        </form></details>`, 'evidenza');
+  }
+  const elencoAvvisi = avvisi.length
+    ? avvisi.map(a => `<div class="avviso ${a.liv}"><span class="ico" aria-hidden="true">${icone[a.liv]}</span><div><b><span class="etich">${etichette[a.liv]}:</span> ${esc(a.titolo)}</b><p>${esc(a.testo)}</p></div></div>`).join('')
+    : '<p>Nessun avviso oggi. 👍</p>';
+  return testa + scheda('Avvisi di oggi', elencoAvvisi) + giornoPerGiorno() + ultimi();
+}
+function formSaldo() {
+  return `<form data-form="saldo" class="form in-linea"><label>Saldo di oggi (€)<input name="saldo" inputmode="decimal" required placeholder="${A && A.saldo != null ? A.saldo.toFixed(2).replace('.', ',') : '1.234,56'}"></label><button class="bottone">Salva</button></form>`;
+}
+function giornoPerGiorno() {
+  const fine = A.oggi, inizio = M.piuGiorni(fine, -59);
+  // saldo a fine giornata, ultimi 60 giorni
+  const perGiorno = new Map();
+  let saldo = null;
+  const conSaldo = A.movs.filter(m => m.saldo != null || m.fonte === 'manuale');
+  if (!conSaldo.length) return '';
+  const punti = [], spese = [];
+  let i = 0; const movs = A.movs;
+  // saldo prima dell'inizio
+  for (const m of movs) { if (m.data >= inizio) break; if (m.saldo != null) saldo = m.saldo; else if (m.fonte === 'manuale' && saldo != null) saldo += m.importo; }
+  for (let d = inizio; d <= fine; d = M.piuGiorni(d, 1)) {
+    let speso = 0;
+    for (const m of movs) if (m.data === d) { if (m.saldo != null) saldo = m.saldo; else if (m.fonte === 'manuale' && saldo != null) saldo += m.importo; if (m.gruppo === 'spesa') speso += -m.importo; }
+    if (saldo != null && (!A.fineDati || d <= A.fineDati || movs.some(m => m.fonte === 'manuale' && m.data <= d))) punti.push({ e: dataBreve(d), v: saldo });
+    spese.push({ e: dataBreve(d), ec: '', v: speso });
+    i++;
+  }
+  if (punti.length < 2) return '';
+  const fmt = (v, pieno) => pieno ? euro(v) : euro(v, true);
+  const quanti = punti.length;
+  const sp30 = spese.slice(-30);
+  const media = sp30.reduce((a, b) => a + b.v, 0) / 30;
+  return scheda('Giorno per giorno', `
+    <h3>Soldi sul conto</h3>
+    ${linee([{ nome: 'Saldo', classe: 's1', punti }], { fmt, etichetteX: [[0, punti[0].e], [quanti - 1, punti[quanti - 1].e]] })}
+    <h3>Spese di ogni giorno (ultimi 30)</h3>
+    ${colonne(sp30.map((s, k) => ({ ...s, ec: k === 0 || k === 29 ? s.e : '', classe: A.perGiorno && s.v > A.perGiorno * 2 ? 's2' : 's1' })), { fmt, etichetteX: [[0, sp30[0].e], [29, sp30[29].e]] })}
+    <p class="nota">In media ${euro(media)} al giorno${A.perGiorno != null ? `; oggi il tetto è ${euro(A.perGiorno)}. In arancione i giorni oltre il doppio del tetto.` : '.'}</p>`);
+}
+function ultimi() {
+  const l = A.movs.slice(-6).reverse();
+  return scheda('Ultimi movimenti', listaMov(l) + `<a class="link" href="#spese">Tutte le spese →</a>`);
+}
+function listaMov(l, conCategoria) {
+  return `<ul class="movimenti">${l.map(m => `<li>
+    <div><b>${esc(M.nomeBello(m.descr))}</b><small>${dataBreve(m.data)} · ${conCategoria && m.gruppo === 'spesa'
+      ? `<select data-cat="${esc(m.id)}" aria-label="Categoria">${M.CATEGORIE.map(c => `<option ${c === m.cat ? 'selected' : ''}>${c}</option>`).join('')}</select>`
+      : esc(m.cat)}${m.fonte === 'manuale' ? ' · scritta da te <button class="mini" data-az="togli" data-id="' + esc(m.id) + '">togli</button>' : ''}</small></div>
+    <span class="${m.importo > 0 ? 'verde' : ''}">${m.importo > 0 ? '+' : ''}${euro(m.importo)}</span></li>`).join('')}</ul>`;
+}
+
+// ---------- SPESE ----------
+function pSpese() {
+  if (!stato.movimenti.length) return benvenuto();
+  const mesi = A.mesi.filter(r => r.spese > 0 || r.entrate > 0);
+  if (!mesi.length) return scheda('Spese', '<p>Nessuna spesa trovata.</p>');
+  const k = meseScelto && mesi.some(r => r.mese === meseScelto) ? meseScelto : mesi[mesi.length - 1].mese;
+  const r = mesi.find(x => x.mese === k);
+  const altri = A.mesiCompleti.filter(x => x.mese !== k);
+  const mediaCat = c => altri.length ? altri.reduce((s, x) => s + (x.cat[c] || 0), 0) / altri.length : null;
+  const mediaTot = altri.length ? altri.reduce((s, x) => s + x.spese, 0) / altri.length : null;
+  const cats = Object.entries(r.cat).sort((a, b) => b[1] - a[1]);
+  const max = Math.max(...cats.map(c => c[1]), 1);
+  const barre = cats.map(([c, v]) => {
+    const med = mediaCat(c); const diff = med ? (v - med) / med : null;
+    const nota = diff == null ? '' : Math.abs(diff) < 0.15 ? 'come al solito' : diff > 0 ? `+${Math.round(diff * 100)}% del solito` : `${Math.round(diff * 100)}% del solito`;
+    return `<button class="barra-cat ${filtroCat === c ? 'scelta' : ''}" data-az="filtro" data-cat-f="${esc(c)}">
+      <span class="nome">${esc(c)}</span><span class="val">${euro(v, true)}</span>
+      <span class="traccia"><span style="width:${(v / max * 100).toFixed(1)}%"></span></span>
+      <small class="${diff > 0.3 ? 'arancio' : ''}">${nota}</small></button>`;
+  }).join('');
+  const lista = A.movs.filter(m => M.mese(m.data) === k && (!filtroCat || m.cat === filtroCat)).reverse();
+  const ultimi12 = A.mesi.slice(-12);
+  const fissi = A.fisse;
+  const totFisseMese = fissi.reduce((s, f) => s + f.importo / f.mesiPasso, 0);
+  return scheda('Spese', `
+      <label class="scegli-mese">Mese <select data-az-change="mese">${mesi.map(x => `<option value="${x.mese}" ${x.mese === k ? 'selected' : ''}>${nomeMese(x.mese)}</option>`).join('')}</select></label>
+      <p class="numerone">${euro(r.spese, true)}<small> spesi</small></p>
+      <p class="piccolo">${mediaTot ? `Di solito ${euro(mediaTot, true)} al mese. ` : ''}Entrate ${euro(r.entrate, true)}${r.investito ? ` · investiti ${euro(r.investito, true)}` : ''}</p>
+      <div class="categorie">${barre}</div>
+      <p class="nota">Tocca una categoria per vedere solo quelle spese.</p>`) +
+    scheda('Spese per mese', colonne(ultimi12.map(x => ({ e: nomeMese(x.mese), ec: nomeMese(x.mese, true).split(' ')[0], v: x.spese, classe: x.mese === k ? 's2' : 's1' })), { fmt: (v, p) => euro(v, !p) })) +
+    scheda('Spese fisse e abbonamenti', fissi.length ? `
+      <p class="piccolo">Trovati da soli nell'estratto conto: <b>${euro(totFisseMese)} al mese</b> (${euro(totFisseMese * 12, true)} all'anno).</p>
+      <ul class="movimenti">${fissi.map(f => `<li><div><b>${esc(f.nome)}</b><small>${f.freq} · prossimo ${dataBreve(f.prossimo)} · ${euro(f.costoAnno, true)}/anno${f.aumento ? ' · <span class="arancio">aumentato</span>' : ''}</small></div><span>${euro(f.importo)}</span></li>`).join('')}</ul>
+      <p class="nota">Ogni abbonamento costa ogni anno la cifra a destra: se non lo usi, disdirlo è il risparmio più facile.</p>`
+      : '<p>Ancora nessuna spesa fissa trovata: servono almeno 2-3 mesi di estratto conto.</p>') +
+    scheda(`Movimenti di ${nomeMese(k)}${filtroCat ? ' · ' + esc(filtroCat) + ' <button class="mini" data-az="filtro" data-cat-f="">tutti</button>' : ''}`,
+      listaMov(lista, true) + '<p class="nota">Se una categoria è sbagliata cambiala: l\'app se lo ricorda per quel negozio.</p>');
+}
+
+// ---------- INVESTIMENTI ----------
+function pInvestimenti() {
+  if (!stato.movimenti.length) return benvenuto();
+  const I = A.inv;
+  const versato = I.posizioni.reduce((s, p) => s + p.versato, 0);
+  const pianoMese = I.posizioni.reduce((s, p) => s + p.pianoMese, 0);
+  const anno = M.piuGiorni(A.oggi, -365);
+  const interessi12 = A.movs.filter(m => m.cat === 'Interessi e dividendi' && m.data > anno).reduce((s, m) => s + m.importo, 0);
+  const valoriInseriti = I.posizioni.filter(p => stato.valori[p.chiave] != null);
+  const valoreTot = valoriInseriti.reduce((s, p) => s + Number(stato.valori[p.chiave]), 0);
+  const versatoConValore = valoriInseriti.reduce((s, p) => s + p.versato, 0);
+  const tiles = `<div class="tessere">
+    <div><small>Versato negli investimenti</small><b>${euro(versato, true)}</b></div>
+    <div><small>Piani di accumulo</small><b>${euro(pianoMese, true)}/mese</b></div>
+    <div><small>Interessi e dividendi (12 mesi)</small><b>${euro(interessi12)}</b></div>
+    ${valoriInseriti.length ? `<div><small>Andamento (titoli con valore scritto)</small><b class="${valoreTot >= versatoConValore ? 'verde' : 'rosso'}">${valoreTot >= versatoConValore ? '+' : ''}${euro(valoreTot - versatoConValore, true)}</b></div>` : ''}
+  </div>`;
+  const fmt = (v, p) => euro(v, !p);
+  const cum = I.cumulato;
+  const graf = cum.length >= 2 ? `<h3>Quanto hai versato in totale, mese per mese</h3>${linee([{ nome: 'Versato', classe: 's1', punti: cum.map(c => ({ e: nomeMese(c.mese), v: c.valore })) }], { fmt, zero: true, etichetteX: [[0, nomeMese(cum[0].mese, true)], [cum.length - 1, nomeMese(cum[cum.length - 1].mese, true)]] })}` : '';
+  const pos = I.posizioni.length ? `<ul class="posizioni">${I.posizioni.map(p => {
+    const val = stato.valori[p.chiave];
+    const diff = val != null ? Number(val) - p.versato : null;
+    return `<li><div class="testa"><b>${esc(p.nome)}</b><span>${euro(p.versato)}</span></div>
+      <small>${p.isin ? esc(p.isin) + ' · ' : ''}${p.acquisti} acquisti${p.vendite ? `, ${p.vendite} vendite` : ''} · ultimo ${dataBreve(p.ultimo)}${p.pianoMese ? ` · piano di accumulo ${euro(p.pianoMese)}/mese` : ''}</small>
+      <form data-form="valore" data-chiave="${esc(p.chiave)}" class="form in-linea"><label>Valore di oggi (lo leggi su Trade Republic, facoltativo)<input name="valore" inputmode="decimal" value="${val != null ? String(val).replace('.', ',') : ''}" placeholder="€"></label><button class="bottone piccolo">Ok</button></form>
+      ${diff != null ? `<p class="${diff >= 0 ? 'verde' : 'rosso'}">${diff >= 0 ? 'Guadagno' : 'Perdita'} ${euro(Math.abs(diff))} (${p.versato > 0 ? (diff / p.versato * 100).toFixed(1).replace('.', ',') : '0'}%)</p>` : ''}</li>`;
+  }).join('')}</ul>` : '<p>Nell\'estratto conto non ho trovato acquisti di titoli o piani di accumulo.</p>';
+  const intMesi = [...I.interessiMese.entries()].sort().slice(-12);
+  const grafInt = intMesi.length >= 2 ? scheda('Interessi e dividendi ricevuti', colonne(intMesi.map(([k, v]) => ({ e: nomeMese(k), ec: nomeMese(k, true).split(' ')[0], v })), { fmt: (v, p) => euro(v, false) }) +
+    `<p class="nota">Totale nei dati caricati: interessi ${euro(I.interessiTot)}, dividendi ${euro(I.dividendiTot)}.</p>`) : '';
+  let proiezione = '';
+  if (pianoMese > 0) {
+    const r = t => M.interesseComposto(versato, pianoMese, t, 10).pop().valore;
+    proiezione = scheda('Se continui così per 10 anni', `<p class="piccolo">Con ${euro(pianoMese)} al mese e quello che hai già versato (${euro(versato, true)}), dopo 10 anni avresti versato ${euro(versato + pianoMese * 120, true)}. Il valore dipende dal rendimento, che <b>non è garantito</b>:</p>
+      ${riga('se rende il 2% all\'anno', euro(r(2), true))}${riga('se rende il 5% all\'anno', euro(r(5), true))}${riga('se rende il 7% all\'anno', euro(r(7), true))}
+      <p class="nota">Esempi di calcolo, non previsioni: i mercati possono anche scendere.</p>`);
+  }
+  return `<p class="avvertenza">ℹ️ ${AVVERTENZA}</p>` + scheda('Investimenti', tiles + graf) + scheda('I tuoi titoli', pos) + grafInt + proiezione;
+}
+
+// ---------- OBIETTIVI ----------
+function pObiettivi() {
+  const ha = stato.movimenti.length > 0;
+  const media = A.mesiCompleti.length;
+  const entrate = A.stip ? A.stip.importo : A.entrateMedie;
+  const avanzo = entrate - A.speseMedie;
+  const mesetipo = ha && media ? scheda('Il tuo mese tipo', `
+    <p class="piccolo">Media degli ultimi ${media} mesi completi.</p>
+    ${riga(A.stip ? 'Stipendio' : 'Entrate', euro(entrate, true))}
+    ${riga('Spese fisse e abbonamenti', euro(A.fisseMese, true))}
+    ${riga('Altre spese', euro(A.variabiliMedie, true))}
+    ${riga(avanzo >= 0 ? 'Ti avanza' : 'Ti manca', euro(Math.abs(avanzo), true), 'totale')}
+    ${A.investMedio > 0 ? `<p class="nota">Di questo, in media metti ${euro(A.investMedio, true)} al mese negli investimenti.</p>` : ''}
+    ${entrate > 0 ? `<h3>Regola semplice 50/30/20</h3>
+    <p class="piccolo">Un modo diffuso per dividere lo stipendio: 50% cose necessarie, 30% cose che ti piacciono, 20% risparmio.</p>
+    ${riga('Risparmio consigliato dalla regola (20%)', euro(entrate * 0.2, true))}
+    ${riga('Tetto per le spese non necessarie (30%)', euro(entrate * 0.3, true))}` : ''}`) : '';
+  const fondo = A.speseMedie * 3;
+  const formRisp = scheda('Quanto vuoi mettere da parte ogni mese', `
+    <form data-form="risparmio" class="form in-linea"><label>Risparmio al mese (€)<input name="risparmio" inputmode="decimal" value="${String(A.risparmioMese).replace('.', ',')}"></label><button class="bottone">Salva</button></form>
+    <p class="nota">${stato.impostazioni.risparmioMese != null ? 'Cifra scelta da te.' : `Cifra proposta dall'app (${A.stip ? '20% dello stipendio' : 'quanto investi di solito'}).`} La schermata Oggi la tiene già da parte quando calcola quanto puoi spendere. Il modo più facile: un piano di accumulo o un trasferimento automatico il giorno dopo lo stipendio, che imposti tu nell'app Trade Republic.</p>
+    ${fondo > 0 ? `<p class="piccolo">💡 <b>Fondo per le emergenze:</b> conviene avere da parte circa 3 mesi di spese, cioè ${euro(fondo, true)}.</p>` : ''}`);
+  const obi = stato.obiettivi.map(o => {
+    const manca = Math.max(0, o.cifra - (o.messi || 0));
+    const mesiRest = o.data ? Math.max(1, Math.ceil(M.giorniTra(A.oggi, o.data) / 30.44)) : null;
+    const alMese = mesiRest ? manca / mesiRest : null;
+    const pct = Math.min(100, (o.messi || 0) / o.cifra * 100);
+    return `<li><div class="testa"><b>${esc(o.nome)}</b><span>${euro(o.messi || 0, true)} di ${euro(o.cifra, true)}</span></div>
+      <span class="traccia"><span style="width:${pct.toFixed(1)}%"></span></span>
+      <small>${manca <= 0 ? '🎉 Raggiunto!' : alMese ? `Mancano ${euro(manca, true)}: ${euro(alMese, true)} al mese fino a ${dataLunga(o.data)}${A.risparmioMese && alMese > A.risparmioMese ? ' — più del risparmio del mese che hai scelto' : ''}.` : `Mancano ${euro(manca, true)}.`}</small>
+      <form data-form="messi" data-id="${esc(o.id)}" class="form in-linea"><label>Messi da parte finora (€)<input name="messi" inputmode="decimal" value="${String(o.messi || 0).replace('.', ',')}"></label><button class="bottone piccolo">Ok</button><button type="button" class="mini" data-az="togli-obiettivo" data-id="${esc(o.id)}">elimina</button></form></li>`;
+  }).join('');
+  const obiettivi = scheda('Obiettivi', `${obi ? `<ul class="posizioni">${obi}</ul>` : '<p>Nessun obiettivo ancora. Per esempio: «Fondo emergenze 3.000 €» o «Vacanza estate 800 €».</p>'}
+    <details class="aiuto" ${obi ? '' : 'open'}><summary>Nuovo obiettivo</summary><form data-form="obiettivo" class="form">
+    <label>Nome<input name="nome" required placeholder="es. Vacanza"></label>
+    <label>Cifra (€)<input name="cifra" inputmode="decimal" required placeholder="800"></label>
+    <label>Entro il<input name="data" type="date"></label>
+    <button class="bottone">Aggiungi</button></form></details>`);
+  const c = stato.calcolo || { iniziale: Math.round(A.inv.posizioni.reduce((s, p) => s + p.versato, 0)) || 0, mensile: A.risparmioMese || 100, tasso: 5, anni: 10 };
+  const serie = M.interesseComposto(c.iniziale, c.mensile, c.tasso, c.anni);
+  const ult = serie[serie.length - 1];
+  const fmt = (v, p) => euro(v, !p);
+  const calc = scheda('Calcolatore dell\'interesse composto', `
+    <p class="piccolo">L'interesse composto: i guadagni producono altri guadagni. Più tempo lasci i soldi, più conta.</p>
+    <form data-form="calcolo" class="form griglia2">
+      <label>Parto con (€)<input name="iniziale" inputmode="decimal" value="${c.iniziale}"></label>
+      <label>Ogni mese (€)<input name="mensile" inputmode="decimal" value="${c.mensile}"></label>
+      <label>Rendimento all'anno (%)<input name="tasso" inputmode="decimal" value="${String(c.tasso).replace('.', ',')}"></label>
+      <label>Per quanti anni<input name="anni" inputmode="numeric" value="${c.anni}"></label>
+      <button class="bottone">Calcola</button></form>
+    <p class="numerone">${euro(ult.valore, true)}<small> dopo ${c.anni} anni</small></p>
+    <p class="piccolo">Avrai versato ${euro(ult.versato, true)}; gli interessi composti aggiungono ${euro(ult.valore - ult.versato, true)}.</p>
+    ${linee([{ nome: 'Valore', classe: 's1', punti: serie.map(s => ({ e: 'Anno ' + s.anno, v: s.valore })) }, { nome: 'Versato', classe: 's2', punti: serie.map(s => ({ e: 'Anno ' + s.anno, v: s.versato })) }], { fmt, zero: true, etichetteX: [[0, 'oggi'], [serie.length - 1, 'anno ' + c.anni]] })}
+    <details class="aiuto"><summary>Vedi la tabella anno per anno</summary><table><tr><th>Anno</th><th>Versato</th><th>Valore</th></tr>${serie.slice(1).map(s => `<tr><td>${s.anno}</td><td>${euro(s.versato, true)}</td><td>${euro(s.valore, true)}</td></tr>`).join('')}</table></details>
+    <p class="nota">${AVVERTENZA}</p>`);
+  return mesetipo + formRisp + obiettivi + calc;
+}
+
+// ---------- DATI ----------
+function pDati() {
+  const imp = stato.impostazioni;
+  const files = stato.file.length ? `<ul class="movimenti">${stato.file.map(f => `<li><div><b>${esc(f.nome)}</b><small>dal ${dataBreve(f.da)} al ${dataLunga(f.a)} · caricato il ${dataBreve(f.il.slice(0, 10))}</small></div><span>${f.n} mov.</span></li>`).join('')}</ul>` : '<p>Nessun file caricato.</p>';
+  return scheda('Carica l\'estratto conto', `
+      <label class="bottone grande">📄 Scegli il file (PDF o CSV)<input type="file" accept=".pdf,.csv,.txt,application/pdf,text/csv" multiple data-carica hidden></label>
+      <p class="nota">Una volta al mese: scarica l'estratto conto da Trade Republic e caricalo qui. Il file viene letto su questo telefono e non va da nessuna parte.</p>
+      ${comeScaricare()}<h3>File caricati</h3>${files}
+      ${stato.demo ? '<button class="bottone secondario" data-az="togli-finti">Togli i dati finti</button>' : `<button class="bottone secondario" data-az="finti">Prova con dati finti</button>`}`) +
+    scheda('Stipendio', A.stip && A.stip.trovato
+      ? `<p>Trovato da solo: <b>${esc(A.stip.nome)}</b>, circa ${euro(A.stip.importo)} verso il giorno ${A.stip.giorno} di ogni mese (${A.stip.volte} volte).</p>`
+      : `<p>Non ancora trovato nell'estratto conto (servono 2 mesi con lo stipendio). Se vuoi, scrivilo tu: serve solo finché l'app non lo trova da sola.</p>
+        <form data-form="stipendio" class="form griglia2"><label>Quanto (€)<input name="importo" inputmode="decimal" value="${imp.stipendioImporto || ''}"></label>
+        <label>Che giorno del mese<input name="giorno" inputmode="numeric" value="${imp.stipendioGiorno || ''}"></label><button class="bottone">Salva</button></form>`) +
+    scheda('Copia di sicurezza', `<p class="piccolo">I dati vivono solo in questo browser: se cancelli i dati del browser o cambi telefono si perdono (basta ricaricare gli estratti conto). Puoi salvare una copia in un file sul telefono.</p>
+      <button class="bottone secondario" data-az="esporta">Salva una copia sul telefono</button>
+      <label class="bottone secondario">Ripristina da una copia<input type="file" accept=".json,application/json" data-ripristina hidden></label>
+      <button class="bottone pericolo" data-az="cancella">Cancella tutti i dati dell'app</button>`) +
+    scheda('Privacy e limiti', `<ul class="punti">
+      <li>🔒 Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server, non usa IA e non manda dati a nessuno (è bloccata anche tecnicamente: può parlare solo con il proprio sito).</li>
+      <li>🚫 L'app non entra nel conto e non muove soldi: legge solo il file che carichi tu.</li>
+      <li>🔔 Niente notifiche sul telefono: per mandarle servirebbe un server che conosce i tuoi dati. Gli avvisi li trovi aprendo la schermata <b>Oggi</b>.</li>
+      <li>📈 I prezzi dei titoli non vengono scaricati (direbbe a un servizio esterno cosa possiedi): il valore di oggi lo scrivi tu, se vuoi.</li>
+      <li>ℹ️ ${AVVERTENZA}</li></ul>`) +
+    `<p class="versione-piede">Soldi v${VERSIONE} · solo Trade Republic</p>`;
+}
+
+// ---------- azioni ----------
+const numero = s => { const n = Number(String(s ?? '').replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(n) ? n : null; };
+
+async function importa(files) {
+  const nuovi = []; const errori = []; const info = [];
+  avviso('Sto leggendo…');
+  for (const f of files) {
+    try {
+      const movs = await leggiFile(f);
+      const date = movs.map(m => m.data).sort();
+      info.push({ nome: f.name, da: date[0], a: date[date.length - 1], n: movs.length, il: new Date().toISOString() });
+      nuovi.push(...movs);
+    } catch (e) { errori.push(`${f.name}: ${e.message || e}`); }
+  }
+  if (!nuovi.length) { avviso('Non ho letto niente. ' + errori.join(' ')); return; }
+  if (stato.demo) { stato.movimenti = []; stato.file = []; stato.demo = false; }
+  const ids = new Set(stato.movimenti.map(m => m.id));
+  // le spese segnate a mano nei giorni coperti dal file ora sono nel file: si tolgono
+  for (const i of info) stato.movimenti = stato.movimenti.filter(m => !(m.fonte === 'manuale' && m.data >= i.da && m.data <= i.a));
+  let aggiunti = 0;
+  const ordBase = stato.movimenti.reduce((mx, m) => Math.max(mx, m.ord || 0), 0) + 1;
+  for (const m of nuovi) if (!ids.has(m.id)) { ids.add(m.id); stato.movimenti.push({ ...m, ord: ordBase + m.ord }); aggiunti++; }
+  stato.file.push(...info);
+  salva(); location.hash = '#oggi'; disegna();
+  avviso(`Letti ${nuovi.length} movimenti, ${aggiunti} nuovi${nuovi.length - aggiunti ? `, ${nuovi.length - aggiunti} c'erano già` : ''}.` + (errori.length ? ' Problemi: ' + errori.join(' ') : ''));
+}
+
+function caricaFinti() {
+  const ieri = M.piuGiorni(M.oggiISO(), -1);
+  const lista = estrattoFinto(ieri, 12).map((m, i) => ({ ...m, id: 'finto-' + i, ord: i, fonte: 'finto' }));
+  stato = Object.assign(vuoto(), { movimenti: lista, demo: true, file: [{ nome: 'Estratto conto FINTO', da: lista[0].data, a: lista[lista.length - 1].data, n: lista.length, il: new Date().toISOString() }] });
+  salva(); location.hash = '#oggi'; disegna(); avviso('Caricati 12 mesi di dati FINTI per provare.');
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-az]'); if (!b) return;
+  const az = b.dataset.az;
+  if (az === 'finti') caricaFinti();
+  else if (az === 'togli-finti') { if (confirm('Tolgo i dati finti?')) { stato = vuoto(); salva(); disegna(); } }
+  else if (az === 'filtro') { filtroCat = b.dataset.catF === filtroCat ? '' : b.dataset.catF; disegna(); }
+  else if (az === 'togli') { stato.movimenti = stato.movimenti.filter(m => m.id !== b.dataset.id); salva(); disegna(); }
+  else if (az === 'togli-obiettivo') { stato.obiettivi = stato.obiettivi.filter(o => o.id !== b.dataset.id); salva(); disegna(); }
+  else if (az === 'esporta') {
+    const blob = new Blob([JSON.stringify(stato)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `soldi-copia-${M.oggiISO()}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } else if (az === 'cancella') {
+    if (confirm('Cancello tutti i dati di questa app da questo telefono? (Gli estratti conto originali non vengono toccati.)')) { stato = vuoto(); salva(); location.hash = '#oggi'; disegna(); avviso('Dati cancellati.'); }
+  }
+});
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.matches('[data-carica]') && t.files.length) { await importa([...t.files]); t.value = ''; }
+  else if (t.matches('[data-ripristina]') && t.files.length) {
+    try { const d = JSON.parse(await t.files[0].text()); if (!Array.isArray(d.movimenti)) throw 0; stato = Object.assign(vuoto(), d); salva(); disegna(); avviso('Copia ripristinata.'); }
+    catch { avviso('Questo file non è una copia di Soldi.'); }
+  } else if (t.matches('[data-az-change="mese"]')) { meseScelto = t.value; filtroCat = ''; disegna(); }
+  else if (t.matches('select[data-cat]')) {
+    const m = stato.movimenti.find(x => x.id === t.dataset.cat); if (!m) return;
+    const k = M.chiaveEsercente(m.descr);
+    stato.regole[k] = t.value; m.catManuale = t.value;
+    const altri = stato.movimenti.filter(x => x !== m && !x.catManuale && M.chiaveEsercente(x.descr) === k).length;
+    salva(); disegna(); avviso(`Ok: «${M.nomeBello(m.descr)}» va in ${t.value}${altri ? ` (anche le altre ${altri})` : ''}.`);
+  }
+});
+document.addEventListener('submit', e => {
+  const f = e.target.closest('form[data-form]'); if (!f) return;
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(f));
+  const tipo = f.dataset.form;
+  if (tipo === 'saldo') { const v = numero(d.saldo); if (v == null) return avviso('Scrivi un numero.'); stato.saldoManuale = { valore: v, data: M.oggiISO(), il: Date.now() }; avviso('Saldo salvato.'); }
+  else if (tipo === 'spesa') {
+    const v = numero(d.importo); if (!v) return avviso('Scrivi quanto hai speso.');
+    stato.movimenti.push({ id: 'man-' + Date.now(), data: M.oggiISO(), importo: -Math.abs(v), descr: d.descr || d.cat, tipo: 'manuale', saldo: null, fonte: 'manuale', catManuale: d.cat, il: Date.now(), ord: 1e9 });
+    avviso('Spesa segnata.');
+  } else if (tipo === 'valore') { const v = numero(d.valore); if (v == null) delete stato.valori[f.dataset.chiave]; else stato.valori[f.dataset.chiave] = v; }
+  else if (tipo === 'risparmio') { const v = numero(d.risparmio); stato.impostazioni.risparmioMese = v == null ? null : Math.max(0, v); avviso('Salvato.'); }
+  else if (tipo === 'stipendio') { stato.impostazioni.stipendioImporto = numero(d.importo); stato.impostazioni.stipendioGiorno = Math.min(31, Math.max(1, parseInt(d.giorno) || 0)) || null; avviso('Salvato.'); }
+  else if (tipo === 'obiettivo') { const c = numero(d.cifra); if (!c) return avviso('Scrivi la cifra.'); stato.obiettivi.push({ id: 'o' + Date.now(), nome: d.nome, cifra: c, data: d.data || null, messi: 0 }); }
+  else if (tipo === 'messi') { const o = stato.obiettivi.find(x => x.id === f.dataset.id); if (o) o.messi = numero(d.messi) || 0; }
+  else if (tipo === 'calcolo') { stato.calcolo = { iniziale: numero(d.iniziale) || 0, mensile: numero(d.mensile) || 0, tasso: Math.min(30, Math.max(-10, numero(d.tasso) || 0)), anni: Math.min(60, Math.max(1, parseInt(d.anni) || 10)) }; }
+  salva(); disegna();
+});
+window.addEventListener('hashchange', () => { disegna(); window.scrollTo(0, 0); });
+
+document.getElementById('versione').textContent = 'v' + VERSIONE;
+disegna();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});

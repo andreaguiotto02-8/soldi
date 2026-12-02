@@ -130,3 +130,11 @@ nav a.attiva { color: var(--accento); font-weight: 700; }
 .azioni-conferma { display: grid; gap: .5rem; margin-top: 1rem; }
 .bottone.piccolo { padding: .15rem .5rem; font-size: .75rem; margin-left: .3rem; }
 .movimenti.dubbi li > div { white-space: normal; }
+
+/* avanzamento della lettura e totali per anno */
+.conferma-scheda progress { width: 100%; height: 1.1rem; accent-color: var(--accento, #2563eb); }
+.per-anno { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .9rem; }
+.per-anno th, .per-anno td { padding: .25rem .3rem; text-align: right; border-bottom: 1px solid var(--bordo); }
+.per-anno th:first-child, .per-anno td:first-child { text-align: left; font-weight: 600; }
+.per-anno .pos { color: var(--verde); } .per-anno .neg { color: var(--rosso); }
+.conti { line-height: 1.6; background: var(--accento-chiaro); padding: .5rem .7rem; border-radius: 8px; margin: .6rem 0; }

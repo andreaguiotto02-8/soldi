@@ -2,7 +2,7 @@
 // Rende l'app utilizzabile anche senza rete. Cambiare VERSIONE a ogni aggiornamento dei file.
 // Nota: qui passano solo i file dell'app; gli estratti conto non passano mai dalla rete.
 // Le richieste a Claude (altro sito) non vengono toccate né salvate qui.
-const VERSIONE = 'soldi-v1.2.0';
+const VERSIONE = 'soldi-v1.3.0';
 const FILE = ['./', './index.html', './style.css', './app.js', './motore.js', './consigli.js', './lettori.js', './grafici.js', './finti.js', './manifest.webmanifest', './icona.svg', './novita.json', './vendor/pdf.min.mjs', './vendor/pdf.worker.min.mjs'];
 
 self.addEventListener('install', e => {

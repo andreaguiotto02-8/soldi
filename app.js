@@ -3,12 +3,13 @@
 // i consigli sugli investimenti, che mandano a Claude un riassunto di soli totali arrotondati (vedi consigli.js).
 'use strict';
 import * as M from './motore.js';
-import { leggiFile, SOGLIA_IMPORTO } from './lettori.js';
+import { leggiFile, SOGLIA_IMPORTO, COME_DIVIDERE } from './lettori.js';
 import { estrattoFinto } from './finti.js';
 import { linee, colonne, attivaGrafici } from './grafici.js';
 import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from './consigli.js';
 
-export const VERSIONE = '1.3.1';
+export const VERSIONE = '1.4.0';
+const LETTORE = 3; // versione del lettore: i movimenti letti da versioni precedenti vengono sostituiti quando si ricarica lo stesso periodo
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
 const chiaveClaude = () => { try { return localStorage.getItem(CHIAVE_CLAUDE) || ''; } catch { return ''; } };
@@ -21,16 +22,17 @@ const AVVERTENZA = 'Queste sono informazioni e calcoli fatti sui tuoi dati, non 
 function vuoto() { return { movimenti: [], file: [], regole: {}, impostazioni: {}, obiettivi: [], valori: {}, saldoManuale: null, demo: false }; }
 let stato = carica();
 // pulizia all'avvio: importi assurdi (letti male da versioni vecchie) e dati finti mischiati a quelli veri
-let pulitiAvvio = 0;
+let pulitiAvvio = 0, vecchiAvvio = 0;
 (function pulisci() {
   const n0 = stato.movimenti.length;
   const veri = stato.movimenti.some(m => m.fonte !== 'finto' && m.fonte !== 'manuale');
   stato.movimenti = stato.movimenti.filter(m => !(veri && m.fonte === 'finto') && !(Math.abs(m.importo) > SOGLIA_IMPORTO));
   pulitiAvvio = n0 - stato.movimenti.length;
+  vecchiAvvio = stato.movimenti.filter(m => (m.fonte === 'pdf' || m.fonte === 'csv') && (m.lv || 0) < LETTORE).length;
   if (pulitiAvvio) { if (veri) stato.demo = false; try { localStorage.setItem(CHIAVE, JSON.stringify(stato)); } catch {} }
 })();
 function carica() { try { return Object.assign(vuoto(), JSON.parse(localStorage.getItem(CHIAVE)) || {}); } catch { return vuoto(); } }
-function salva() { try { localStorage.setItem(CHIAVE, JSON.stringify(stato)); } catch (e) { avviso('Memoria del telefono piena: non riesco a salvare.'); } }
+function salva() { try { localStorage.setItem(CHIAVE, JSON.stringify(stato)); return true; } catch (e) { avviso('Memoria del telefono piena: non riesco a salvare.'); return false; } }
 
 let A = null; // analisi corrente
 let meseScelto = null, filtroCat = '';
@@ -43,13 +45,21 @@ function avviso(testo) {
 }
 function vista() { return (location.hash || '#oggi').slice(1).split('?')[0]; }
 
+// dati letti da una versione vecchia dell'app: possono avere cifre sbagliate, vanno riletti
+function avvisoVecchi(v) {
+  const n = stato.movimenti.filter(m => (m.fonte === 'pdf' || m.fonte === 'csv') && (m.lv || 0) < LETTORE).length;
+  if (!n) return '';
+  const dove = v === 'dati' ? 'premi «Cancella tutti i dati e ricomincia» qui sotto' : 'vai in <a href="#dati">Dati</a> e premi «Cancella tutti i dati e ricomincia»';
+  return scheda('Da rileggere', `<p class="esito-dubbio">Ci sono <b>${n}</b> movimenti letti da una versione vecchia di Soldi: alcune cifre potrebbero essere sbagliate. Per sicurezza ${dove}, poi condividi di nuovo l'estratto conto da Trade Republic.</p>`);
+}
+
 export function disegna() {
   A = M.analizza(stato);
   const v = vista();
   for (const a of document.querySelectorAll('nav a')) a.classList.toggle('attiva', a.getAttribute('href') === '#' + v);
   document.getElementById('banner-finti').hidden = !stato.demo;
   const pagine = { oggi: pOggi, spese: pSpese, investimenti: pInvestimenti, obiettivi: pObiettivi, dati: pDati };
-  main().innerHTML = (pagine[v] || pOggi)();
+  main().innerHTML = avvisoVecchi(v) + (pagine[v] || pOggi)();
   attivaGrafici(main());
   if (v === 'dati') mostraNovita();
 }
@@ -369,7 +379,6 @@ async function mostraNovita() {
 const numero = s => { const n = Number(String(s ?? '').replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(n) ? n : null; };
 
 // ---------- caricamento di un estratto conto + schermata di conferma ----------
-const LETTORE = 2; // versione del lettore: i movimenti letti dalle versioni precedenti (senza 'lv') vengono sostituiti
 let ultimoPrima = null; // copia dei dati di prima dell'ultimo caricamento (solo in memoria): serve a «Annulla questo caricamento»
 const gm = iso => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '—';
 const euroSegno = n => (n > 0 ? '+' : '') + euro(n);
@@ -382,14 +391,65 @@ function conferma(html) {
 }
 function chiudiConferma() { const el = document.getElementById('conferma'); if (el) { el.hidden = true; el.innerHTML = ''; } }
 
+let inSospeso = null; // estratto letto ma NON ancora salvato: aspetta la scelta di Otto (quando i conti non tornano)
+let inLettura = null; // permette di interrompere una lettura lunga
+const TOLL = 0.015;
+const preciso = n => euro(n); // con i centesimi
+
+// totali per anno (solo le righe che entrano in Soldi)
+function tabellaAnni(movs) {
+  const anni = {};
+  for (const m of movs) { const a = m.data.slice(0, 4); const o = anni[a] || (anni[a] = { n: 0, e: 0, u: 0 }); o.n++; if (m.importo > 0) o.e += m.importo; else o.u -= m.importo; }
+  const righe = Object.entries(anni).sort((x, y) => x[0] < y[0] ? -1 : 1);
+  return `<table class="per-anno"><tr><th>Anno</th><th>Movimenti</th><th>Entrate</th><th>Uscite</th></tr>${righe.map(([a, o]) => `<tr><td>${a}</td><td>${o.n}</td><td class="pos">${preciso(o.e)}</td><td class="neg">${preciso(o.u)}</td></tr>`).join('')}</table>
+    <p class="nota">Le uscite comprendono anche i soldi che hai messo negli investimenti.</p>`;
+}
+// la quadratura: saldo iniziale + movimenti = saldo finale
+function bloccoConti(r) {
+  const i = r.info; if (i.saldoIniziale == null || i.saldoFinale == null || i.somma == null) return '';
+  const torna = i.differenza != null && Math.abs(i.differenza) < TOLL;
+  return `<p class="conti">Saldo all'inizio <b>${preciso(i.saldoIniziale)}</b> + movimenti sicuri <b>${preciso(i.somma)}</b> = <b>${preciso(arr(i.saldoIniziale + i.somma))}</b>.<br>Il saldo finale scritto nell'estratto è <b>${preciso(i.saldoFinale)}</b>. ${torna ? '<span class="esito-ok">✔ Torna.</span>' : `<span class="neg"><b>Non torna: differenza di ${preciso(Math.abs(i.differenza))}.</b></span>`}</p>`;
+}
+const arr = n => Math.round(n * 100) / 100;
+// in parole semplici: cosa NON è stato letto
+function nonLetto(risultati, errori) {
+  const dubbi = risultati.flatMap(r => r.dubbi);
+  const p = [];
+  if (dubbi.length) {
+    const con = dubbi.filter(d => d.importo != null);
+    const ent = con.filter(d => d.importo > 0).reduce((s, d) => s + d.importo, 0), usc = con.filter(d => d.importo < 0).reduce((s, d) => s - d.importo, 0);
+    p.push(`${dubbi.length === 1 ? '1 riga lasciata fuori' : dubbi.length + ' righe lasciate fuori'} perché non sono sicuro delle cifre${con.length ? ` (valgono circa ${usc ? preciso(usc) + ' di uscite' : ''}${usc && ent ? ' e ' : ''}${ent ? preciso(ent) + ' di entrate' : ''})` : ''}.`);
+  }
+  const senzaData = dubbi.filter(d => !d.data).length;
+  if (senzaData) p.push(`${senzaData} ${senzaData === 1 ? 'riga senza una data leggibile' : 'righe senza una data leggibile'}.`);
+  const vuote = risultati.flatMap(r => r.info.pagineSenzaMovimenti || []);
+  if (vuote.length) p.push(`Nelle pagine ${vuote.slice(0, 10).join(', ')}${vuote.length > 10 ? '…' : ''} non ho trovato nessun movimento: potrebbero essere state saltate.`);
+  for (const r of risultati) if (r.info.saldoFinaleDiverso) p.push(`Nel file «${r.nome}» il saldo finale che leggo non è quello scritto nel riepilogo: potrebbero mancare dei movimenti alla fine.`);
+  for (const r of risultati) if (r.info.saldoInizialeDiverso) p.push(`Nel file «${r.nome}» il saldo iniziale scritto nel riepilogo non coincide con il primo movimento: potrebbero mancare dei movimenti all'inizio.`);
+  for (const e of errori) p.push(`${e.nome}: ${e.msg}`);
+  return p;
+}
+
 async function importa(files) {
-  conferma(`<h2>⏳ Sto leggendo…</h2><p>${files.map(f => '<b>' + esc(f.name || 'file') + '</b>').join(', ')}</p><p class="nota">Il file viene letto su questo telefono. Non viene salvato e non va da nessuna parte.</p>`);
+  const annulla = { annullato: false }; inLettura = annulla; inSospeso = null;
+  conferma(`<h2>⏳ Sto leggendo…</h2><p>${files.map(f => '<b>' + esc(f.name || 'file') + '</b>').join(', ')}</p>
+    <progress id="avanz" max="100" value="2"></progress>
+    <p id="avanz-testo" class="grande-riga">Preparo la lettura…</p>
+    <p class="nota">Il file viene letto su questo telefono, una pagina alla volta: se è lungo ci vuole qualche secondo, puoi aspettare tranquillo. Non viene salvato e non va da nessuna parte.</p>
+    <button class="bottone secondario" data-az="interrompi">Interrompi</button>`);
   const prima = JSON.stringify(stato);
   const risultati = []; const errori = [];
-  for (const f of files) {
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    const progresso = p => {
+      const b = document.getElementById('avanz'), t = document.getElementById('avanz-testo'); if (!b || !t) return;
+      const quota = p.fase === 'lettura' ? (p.pagina - 1) / p.di : 1;
+      b.value = Math.max(2, Math.min(98, Math.round(((i + quota * 0.9) / files.length) * 100)));
+      t.textContent = (files.length > 1 ? `File ${i + 1} di ${files.length}: ` : '') + (p.fase === 'lettura' ? `pagina ${p.pagina} di ${p.di}` : `controllo i conti (${p.righe} movimenti)…`);
+    };
     try {
       if (/^image\//.test(f.type) || /\.(png|jpe?g|webp|heic)$/i.test(f.name || '')) throw new Error('è una foto, non un estratto conto: da Trade Republic condividi il file PDF dell\'estratto.');
-      const movs = await leggiFile(f);
+      const movs = await leggiFile(f, { progresso, annulla });
       const info = movs.info || { scartate: [], avvisi: [], verificato: false };
       const dubbi = [
         ...movs.filter(m => m.dubbio).map(m => ({ data: m.data, descr: m.descr, importo: m.importo, motivo: m.dubbio })),
@@ -397,19 +457,56 @@ async function importa(files) {
       ];
       const buoni = movs.filter(m => !m.dubbio && m.importo != null);
       risultati.push({ nome: f.name || 'file', buoni, dubbi, info });
-    } catch (e) { errori.push({ nome: f.name || 'file', msg: messaggioErrore(e) }); }
+    } catch (e) { errori.push({ nome: f.name || 'file', msg: messaggioErrore(e), codice: e && e.codice }); }
+    await new Promise(r => setTimeout(r, 0));
+  }
+  inLettura = null;
+  if (annulla.annullato) {
+    conferma(`<h2>⏹ Lettura interrotta</h2><p>Non ho salvato niente: i tuoi dati sono rimasti com'erano.</p><button class="bottone" data-az="chiudi-conferma">Ho capito</button>`);
+    return;
   }
   const totBuoni = risultati.reduce((n, r) => n + r.buoni.length, 0);
   if (!totBuoni) {
     // niente di affidabile: non si tocca nulla e lo si dice chiaramente
     const dubbi = risultati.flatMap(r => r.dubbi);
+    const lungo = errori.some(e => e.codice === 'lungo');
     conferma(`<h2>⚠️ Non ho caricato niente</h2>
       ${errori.map(e => `<p><b>${esc(e.nome)}</b>: ${esc(e.msg)}</p>`).join('')}
       ${dubbi.length ? `<p>Non sono riuscito a leggere in modo affidabile ${dubbi.length === 1 ? 'la riga' : 'le ' + dubbi.length + ' righe'} di questo file, quindi non ho aggiunto nulla (meglio niente che cifre sbagliate).</p>${elencoDubbi(dubbi)}` : ''}
-      <p class="nota">I tuoi dati sono rimasti com'erano. Se il file è un estratto conto di Trade Republic e continua a non andare, prova con l'esportazione CSV delle transazioni.</p>
+      <p class="nota">I tuoi dati sono rimasti com'erano. ${lungo ? '' : 'Se il file è un estratto conto di Trade Republic e continua a non andare, prova con l\'esportazione CSV delle transazioni, oppure con un estratto più corto (un anno per volta).'}</p>
       <button class="bottone" data-az="chiudi-conferma">Ho capito</button>`);
     return;
   }
+  // i conti devono tornare: altrimenti non salvo nulla senza che Otto lo sappia
+  const dubbiTot = risultati.reduce((n, r) => n + r.dubbi.length, 0);
+  const nonQuadra = risultati.some(r => (r.info.differenza != null && Math.abs(r.info.differenza) >= TOLL) || r.info.saldoFinaleDiverso || r.info.saldoInizialeDiverso);
+  if (dubbiTot || nonQuadra) {
+    inSospeso = { risultati, errori, prima };
+    schermataSospeso();
+    return;
+  }
+  salvaRisultati(risultati, errori, prima);
+}
+
+function schermataSospeso() {
+  const { risultati, errori } = inSospeso;
+  const sicure = risultati.reduce((n, r) => n + r.buoni.length, 0);
+  const dubbi = risultati.flatMap(r => r.dubbi);
+  conferma(`
+    <h2>⚠️ I conti non tornano: non ho ancora salvato niente</h2>
+    <p class="grande-riga">Ho letto <b>${sicure + dubbi.filter(d => d.importo != null).length} movimenti</b>, ma <b>${dubbi.length} ${dubbi.length === 1 ? 'riga non mi convince' : 'righe non mi convincono'}</b>. Preferisco dirtelo invece di salvare cifre che potrebbero essere sbagliate.</p>
+    ${risultati.map(r => bloccoConti(r)).join('')}
+    <div class="esito-dubbio"><b>Cosa non ho letto bene</b><ul class="punti">${nonLetto(risultati, errori).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>
+    ${dubbi.length ? `<h3>Le righe sospette</h3>${elencoDubbi(dubbi)}` : ''}
+    <p class="nota">Se salvi solo le righe sicure, i totali saranno un po' più bassi o più alti del vero della differenza qui sopra. Se invece non salvi niente puoi provare con un estratto più corto (un anno per volta) o con il file CSV.</p>
+    <div class="azioni-conferma">
+      <button class="bottone" data-az="salva-sicure">Salva le ${sicure} righe sicure</button>
+      <button class="bottone secondario" data-az="scarta-sospeso">Non salvare niente</button>
+    </div>`);
+}
+
+function salvaRisultati(risultati, errori, prima) {
+  inSospeso = null;
   ultimoPrima = prima;
   const cid = 'c' + Date.now().toString(36);
   if (stato.demo) { stato.movimenti = []; stato.file = []; stato.demo = false; }
@@ -421,7 +518,7 @@ async function importa(files) {
     const date = r.buoni.map(m => m.data).sort();
     r.da = date[0]; r.a = date[date.length - 1];
     const n0 = stato.movimenti.length;
-    stato.movimenti = stato.movimenti.filter(m => !((m.fonte === 'pdf' || m.fonte === 'csv') && !m.lv && m.data >= r.da && m.data <= r.a));
+    stato.movimenti = stato.movimenti.filter(m => !((m.fonte === 'pdf' || m.fonte === 'csv') && (m.lv || 0) < LETTORE && m.data >= r.da && m.data <= r.a));
     sostituiti += n0 - stato.movimenti.length;
     // le spese segnate a mano nei giorni coperti dal file ora sono nel file: si tolgono
     stato.movimenti = stato.movimenti.filter(m => !(m.fonte === 'manuale' && m.data >= r.da && m.data <= r.a));
@@ -435,32 +532,45 @@ async function importa(files) {
       if (ids.has(m.id)) continue;
       ids.add(m.id); aggiunti++;
       if (!idsPrima.has(m.id)) { nuovi++; r.nuovi++; }
-      const { dubbio, ...pulito } = m;
+      const { dubbio, pagina, ...pulito } = m; // si tiene solo ciò che serve
       stato.movimenti.push({ ...pulito, ord: ordBase + m.ord, lv: LETTORE, cid });
     }
     if (r.buoni.length) stato.file.push({ nome: r.nome, da: r.da, a: r.a, n: r.buoni.length, il: new Date().toISOString(), cid });
   }
-  salva(); location.hash = '#oggi'; disegna();
+  if (!salva()) {
+    // memoria del telefono piena: si torna indietro, senza lasciare mezzi dati
+    try { stato = Object.assign(vuoto(), JSON.parse(prima)); } catch { stato = vuoto(); }
+    ultimoPrima = null;
+    conferma(`<h2>⚠️ Non c'è abbastanza spazio</h2><p>Il telefono non ha spazio per tenere tutti questi movimenti insieme. Non ho cambiato niente.</p><p>${esc(COME_DIVIDERE)}</p><button class="bottone" data-az="chiudi-conferma">Ho capito</button>`);
+    return;
+  }
+  location.hash = '#oggi'; disegna();
 
-  // ---- schermata di conferma ----
+  // ---- schermata «Estratto letto» ----
   const tutti = risultati.flatMap(r => r.buoni);
   const dubbi = risultati.flatMap(r => r.dubbi);
   const avvisi = risultati.flatMap(r => r.info.avvisi || []);
-  const da = tutti.map(m => m.data).sort()[0], a = tutti.map(m => m.data).sort().pop();
+  const date = tutti.map(m => m.data).sort();
+  const da = date[0], a = date[date.length - 1];
   const ultimoR = risultati.filter(r => r.buoni.length).pop();
   const saldoBuono = [...ultimoR.buoni].reverse().find(m => m.saldo != null);
   const saldoTesto = saldoBuono ? euro(saldoBuono.saldo) : 'non indicato nel file';
   const verificati = risultati.every(r => r.info.verificato) && !dubbi.length;
   const primi = tutti.slice(0, 8);
+  const mancante = nonLetto(risultati, errori);
   conferma(`
     <h2>${verificati ? '✅ Estratto letto' : '⚠️ Estratto letto, con qualche dubbio'}</h2>
     <p class="grande-riga"><b>${tutti.length} movimenti</b>, <b>${nuovi} nuovi</b>, dal <b>${gmA(da)}</b> al <b>${gmA(a)}</b>, saldo <b>${saldoTesto}</b></p>
     <p class="nota">${risultati.filter(r => r.buoni.length).map(r => esc(r.nome)).join(', ')} — il file non è stato salvato né mandato da nessuna parte.</p>
     ${verificati ? `<p class="esito-ok">✔ Controllo fatto: ogni importo torna con il saldo scritto nell'estratto.</p>` : ''}
-    ${!verificati && !dubbi.length && !avvisi.length ? `<p class="nota">Non ho potuto controllare tutti gli importi con i saldi del file: dai un'occhiata alla lista qui sotto.</p>` : ''}
+    ${risultati.map(r => r.buoni.length ? bloccoConti(r) : '').join('')}
+    ${!verificati && !dubbi.length && !avvisi.length ? `<p class="nota">Non ho potuto controllare tutti gli importi con i saldi del file: dai un'occhiata ai totali qui sotto.</p>` : ''}
+    <h3>Anno per anno</h3>
+    ${tabellaAnni(tutti)}
+    <h3>Cosa non ho letto</h3>
+    ${mancante.length ? `<div class="esito-dubbio"><ul class="punti">${mancante.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '<p class="esito-ok">Niente: ho letto tutte le righe e non ci sono avvisi.</p>'}
     ${avvisi.map(t => `<p class="esito-dubbio">⚠️ ${esc(t)}</p>`).join('')}
     ${sostituiti ? `<p class="nota">Ho rimesso a posto ${sostituiti} movimenti dello stesso periodo che erano stati letti da una versione precedente dell'app.</p>` : ''}
-    ${errori.length ? errori.map(e => `<p class="esito-dubbio">${esc(e.nome)}: ${esc(e.msg)}</p>`).join('') : ''}
     ${dubbi.length ? `<div class="esito-dubbio"><b>Non sono sicuro di ${dubbi.length === 1 ? 'questa riga' : 'queste ' + dubbi.length + ' righe'}</b>: le ho lasciate fuori, così i totali non sono falsati. Se servono, scrivile a mano da «Oggi».${elencoDubbi(dubbi)}</div>` : ''}
     <h3>Primi movimenti letti</h3>
     <ul class="movimenti">${primi.map(m => `<li><div><b>${esc(M.nomeBello(m.descr) || m.tipo || 'Movimento')}</b><small>${gm(m.data)}${m.tipo ? ' · ' + esc(m.tipo) : ''}</small></div><span class="${m.importo < 0 ? 'neg' : 'pos'}">${euroSegno(m.importo)}</span></li>`).join('')}</ul>
@@ -497,6 +607,9 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-az]'); if (!b) return;
   const az = b.dataset.az;
   if (az === 'chiudi-conferma') chiudiConferma();
+  else if (az === 'interrompi') { if (inLettura) inLettura.annullato = true; b.textContent = 'Mi fermo…'; b.disabled = true; }
+  else if (az === 'salva-sicure') { if (inSospeso) salvaRisultati(inSospeso.risultati, inSospeso.errori, inSospeso.prima); }
+  else if (az === 'scarta-sospeso') { inSospeso = null; chiudiConferma(); avviso('Non ho salvato niente.'); }
   else if (az === 'annulla-caricamento') annullaCaricamento();
   else if (az === 'togli-file') { if (confirm('Tolgo da Soldi i movimenti di questo file? (Il file originale non viene toccato.)')) { const c = b.dataset.cid; stato.movimenti = stato.movimenti.filter(m => m.cid !== c); stato.file = stato.file.filter(f => f.cid !== c); salva(); disegna(); avviso('Movimenti di quel file tolti.'); } }
   else if (az === 'finti') caricaFinti();

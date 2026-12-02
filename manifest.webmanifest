@@ -5,8 +5,8 @@
   "start_url": "./#oggi",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f3f5f4",
-  "theme_color": "#0f6b4f",
+  "background_color": "#0b0e13",
+  "theme_color": "#0b0e13",
   "icons": [{ "src": "icona.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }],
   "share_target": {
     "action": "./condividi",

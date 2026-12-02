@@ -14,9 +14,9 @@ export function leggiImporto(s) {
   if (!t) return null;
   let neg = false;
   if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }
-  if (/^[-−–]/.test(t)) { neg = true; t = t.slice(1); }
+  if (/^[-−–—‐-‒﹣－]/.test(t)) { neg = true; t = t.slice(1); }
   if (/^\+/.test(t)) t = t.slice(1);
-  if (/-$/.test(t)) { neg = true; t = t.slice(0, -1); }
+  if (/[-−–—‐-‒﹣－]$/.test(t)) { neg = true; t = t.slice(0, -1); }
   if (!/^[\d.,']+$/.test(t)) return null;
   const ultimaV = t.lastIndexOf(','), ultimoP = t.lastIndexOf('.');
   if (ultimaV >= 0 && ultimoP >= 0) t = ultimaV > ultimoP ? t.replace(/[.']/g, '').replace(',', '.') : t.replace(/[,']/g, '');
@@ -44,7 +44,7 @@ function iso(a, m, g) {
   return a + '-' + String(m).padStart(2, '0') + '-' + String(g).padStart(2, '0');
 }
 const RX_INIZIO_DATA = /^(\d{1,2})\.?\s*(gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic|jan|may|jun|jul|aug|sep|oct|dec|mär|mai|okt|dez)[a-z]*\.?(\s+\d{4})?$|^\d{1,2}[./]\d{1,2}[./]\d{2,4}$|^\d{4}-\d{2}-\d{2}$|^\d{1,2}$/i;
-const RX_IMPORTO = /^[-−+]?\s*€?\s*[\d.,']*\d[.,]\d{2}\s*€?$/;
+const RX_IMPORTO = /^[-−–—‐-‒﹣－+]?\s*€?\s*[\d.,']*\d[.,]\d{2}\s*(€|EUR)?$/i;
 
 // ---------- CSV ----------
 function dividiCSV(testo) {
@@ -134,12 +134,25 @@ async function caricaPdfjs() {
   return pdfjsPromessa;
 }
 
+export const MAX_PAGINE = 400;          // oltre questo il telefono rischia di non farcela: si chiede di dividere per anno
+export const MAX_BYTE = 40 * 1024 * 1024;
+export class ErroreLettura extends Error { constructor(msg, codice) { super(msg); this.name = 'ErroreLettura'; this.codice = codice; } }
+export const COME_DIVIDERE = 'Da Trade Republic scarica un estratto per ogni anno (dal 1 gennaio al 31 dicembre) e caricali uno alla volta: Soldi li mette insieme da solo.';
+const pausa = () => new Promise(r => setTimeout(r, 0)); // lascia respirare il telefono tra una pagina e l'altra
+
 // Righe di testo del PDF: [{pagina, y, celle:[{s,x,x2}]}]
-export async function righePDF(buffer) {
+export async function righePDF(buffer, { progresso, annulla } = {}) {
   const pdfjs = await caricaPdfjs();
   const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer), isEvalSupported: false, disableFontFace: true, useWorkerFetch: false, stopAtErrors: false }).promise;
   const tutte = [];
+  tutte.numPagine = doc.numPages;
+  if (doc.numPages > MAX_PAGINE) {
+    try { await doc.destroy(); } catch {}
+    throw new ErroreLettura(`Questo estratto ha ${doc.numPages} pagine: è troppo lungo per essere letto su un telefono. ${COME_DIVIDERE}`, 'lungo');
+  }
   for (let p = 1; p <= doc.numPages; p++) {
+    if (annulla && annulla.annullato) { try { await doc.destroy(); } catch {} throw new ErroreLettura('Lettura interrotta: non ho salvato niente.', 'interrotto'); }
+    if (progresso) progresso({ fase: 'lettura', pagina: p, di: doc.numPages });
     const pag = await doc.getPage(p);
     const tc = await pag.getTextContent();
     const pezzi = tc.items.filter(it => it.str && it.str.trim()).map(it => ({ s: it.str, x: it.transform[4], y: it.transform[5], w: it.width || 0, h: Math.abs(it.transform[3]) || 8 }));
@@ -156,7 +169,7 @@ export async function righePDF(buffer) {
       for (const z of r.pezzi) {
         const c = celle[celle.length - 1];
         const spazio = c ? z.x - c.x2 : 99;
-        const confineImporti = c && /€\s*$|^\s*[-−]?[\d.,]+\d[.,]\d{2}\s*$/.test(c.s) && /^\s*[-−+€\d]/.test(z.s) && RX_IMPORTO.test(c.s.trim());
+        const confineImporti = c && /€\s*$|^\s*[-−–—]?[\d.,]+\d[.,]\d{2}\s*$/.test(c.s) && /^\s*[-−–—+€\d]/.test(z.s) && RX_IMPORTO.test(c.s.trim());
         if (c && !confineImporti && spazio < Math.max(4, z.h * 0.6)) { c.s += (spazio > z.h * 0.12 && !c.s.endsWith(' ') && !z.s.startsWith(' ') ? ' ' : '') + z.s; c.x2 = Math.max(c.x2, z.x + z.w); }
         else celle.push({ s: z.s, x: z.x, x2: z.x + z.w });
       }
@@ -164,7 +177,7 @@ export async function righePDF(buffer) {
       // due importi attaccati nella stessa cella ("29,90 €1.822,71 €"): si dividono in proporzione
       const divise = [];
       for (const c of celle) {
-        const parti = c.s.match(/[-−+]?\s?€?\s?\d[\d.,']*[.,]\d{2}\s?€?/g);
+        const parti = c.s.match(/[-−–—+]?\s?€?\s?\d[\d.,']*[.,]\d{2}\s?€?/g);
         if (parti && parti.length >= 2 && parti.join('').replace(/\s/g, '') === c.s.replace(/\s/g, '')) {
           let x = c.x; const tot = c.s.length;
           for (const s of parti) { const w = (c.x2 - c.x) * s.length / tot; divise.push({ s: s.trim(), x, x2: x + w }); x += w; }
@@ -172,7 +185,10 @@ export async function righePDF(buffer) {
       }
       tutte.push({ pagina: p, y: r.y, celle: divise.filter(c => c.s) });
     }
+    try { pag.cleanup(); } catch {}
+    await pausa();
   }
+  try { await doc.destroy(); } catch {}
   return tutte;
 }
 
@@ -244,10 +260,13 @@ const arr2 = n => Math.round(n * 100) / 100;
 const virg = n => n.toFixed(2).replace('.', ',');
 
 // Controllo dei conti: ogni movimento deve far tornare il saldo. Modifica 'righe' sul posto.
+// Ogni riga può avere più "ipotesi" di lettura (r.cand: importo + saldo): si sceglie quella che fa tornare il saldo.
 // Le righe che non tornano ricevono .dubbio = motivo (e non vengono aggiunte all'app).
+const candidatiDi = r => (r.cand && r.cand.length ? r.cand : [{ importo: r.importo, saldo: r.saldo }]);
 export function verificaConti(righe, panoramica = { aperture: [], chiusure: [] }) {
-  const info = { avvisi: [], scartate: [], verificato: false, saldoFinale: null, saldoIniziale: null, controllate: 0 };
+  const info = { avvisi: [], scartate: [], verificato: false, saldoFinale: null, saldoIniziale: null, controllate: 0, differenza: null, somma: null };
   const T = 0.015;
+  for (const r of righe) { const c = candidatiDi(r)[0]; r.importo = c.importo; r.saldo = c.saldo; }
   // ordine del documento: se i saldi tornano meglio dall'ultima riga alla prima, il documento è scritto al contrario
   let avanti = 0, indietro = 0;
   for (let i = 1; i < righe.length; i++) {
@@ -258,29 +277,62 @@ export function verificaConti(righe, panoramica = { aperture: [], chiusure: [] }
   }
   if (indietro > avanti) righe.reverse();
   let prev = null;
+  let da = 0;
   const prima = righe[0];
   if (prima && prima.saldo != null && prima.importo != null) {
     const c = panoramica.aperture.find(x => Math.abs(x + prima.importo - prima.saldo) < T);
     if (c != null) { prev = c; info.saldoIniziale = c; }
   }
+  // senza riepilogo: la prima riga non ha un "prima" con cui confrontarsi. La scelgo guardando se la seconda torna.
+  if (prev == null && righe.length) {
+    const r0 = righe[0], r1 = righe[1];
+    let scelta = null;
+    if (r1) for (const c0 of candidatiDi(r0)) {
+      if (c0.saldo == null) continue;
+      if (candidatiDi(r1).some(c1 => c1.saldo != null && c1.importo != null && Math.abs(Math.abs(arr2(c1.saldo - c0.saldo)) - Math.abs(c1.importo)) < T)) { scelta = c0; break; }
+    }
+    if (!scelta) scelta = candidatiDi(r0)[0];
+    r0.importo = scelta.importo; r0.saldo = scelta.saldo; r0.dubbio = r0.dubbioLettura || null;
+    if (r0.saldo != null) { prev = r0.saldo; if (r0.importo != null) info.saldoIniziale = arr2(r0.saldo - r0.importo); }
+    else if (r0.importo == null && !r0.dubbio) r0.dubbio = 'non trovo l\'importo';
+    if (r0.saldo != null && r0.importo == null && !r0.dubbio) r0.dubbio = 'è la prima riga: non posso ricavare l\'importo dai saldi';
+    da = 1;
+  }
   let controllate = 0, giuste = 0;
-  for (const r of righe) {
+  for (let i = da; i < righe.length; i++) {
+    const r = righe[i];
     r.dubbio = r.dubbioLettura || null;
-    const diff = (r.saldo != null && prev != null) ? arr2(r.saldo - prev) : null;
-    if (r.importo != null && diff != null && !r.dubbioLettura) {
+    if (r.dubbioLettura) {
+      // già in dubbio dalla lettura: se i saldi lo permettono ricavo comunque la cifra, ma resta da controllare
+      const c = candidatiDi(r).find(x => x.saldo != null);
+      if (c && prev != null) { r.saldo = c.saldo; r.importo = arr2(c.saldo - prev); controllate++; }
+    } else if (prev != null) {
+      const cs = candidatiDi(r);
+      let scelto = null, importo = null;
+      for (const c of cs) {
+        if (c.saldo == null || c.importo == null) continue;
+        const diff = arr2(c.saldo - prev);
+        if (Math.abs(diff - c.importo) < T) { scelto = c; importo = c.importo; break; }
+        if (Math.abs(diff + c.importo) < T) { scelto = c; importo = -c.importo; break; } // segno al contrario
+      }
       controllate++;
-      if (Math.abs(diff - r.importo) < T) giuste++;
-      else if (Math.abs(diff + r.importo) < T) { r.importo = -r.importo; giuste++; } // segno al contrario
-      else r.dubbio = `l'importo letto (${virg(r.importo)}) non torna con il saldo, che cambia di ${virg(diff)}`;
-    } else if ((r.importo == null || r.dubbioLettura) && diff != null) {
-      // niente colonna sicura: l'importo si ricava dalla differenza dei saldi
-      controllate++;
-      r.importo = Math.abs(diff) < T ? 0 : diff;
-      if (r.dubbioLettura) r.dubbio = r.dubbioLettura; else giuste++;
-    } else if (r.importo != null && r.saldo == null && prev != null) {
-      r.dubbio = r.dubbio || 'non trovo il saldo di questa riga, quindi non posso controllarla';
+      if (scelto) { r.importo = importo; r.saldo = scelto.saldo; giuste++; }
+      else {
+        const senzaImporto = cs.find(c => c.saldo != null && c.importo == null);
+        if (senzaImporto) { // niente colonna sicura: l'importo si ricava dalla differenza dei saldi
+          r.saldo = senzaImporto.saldo; const d = arr2(r.saldo - prev); r.importo = Math.abs(d) < T ? 0 : d; giuste++;
+        } else {
+          const c = cs.find(x => x.saldo != null && x.importo != null) || cs[0]; r.importo = c.importo; r.saldo = c.saldo;
+          if (c.saldo == null && c.importo != null) r.dubbio = 'non trovo il saldo di questa riga, quindi non posso controllarla';
+          else if (c.importo == null) r.dubbio = 'non trovo l\'importo';
+          else {
+            const diff = arr2(c.saldo - prev), e = arr2(diff - c.importo);
+            r.dubbio = `l'importo letto (${virg(c.importo)}) non torna con il saldo, che cambia di ${virg(diff)}: ci sono ${virg(Math.abs(e))} € che non so spiegare (forse manca un movimento o una cifra è letta male)`;
+          }
+        }
+      }
     } else if (r.importo == null) {
-      r.dubbio = r.dubbio || 'non trovo l\'importo';
+      r.dubbio = 'non trovo l\'importo';
     }
     if (r.saldo != null) prev = r.saldo; else if (prev != null && r.importo != null) prev = arr2(prev + r.importo);
   }
@@ -288,37 +340,98 @@ export function verificaConti(righe, panoramica = { aperture: [], chiusure: [] }
   info.saldoFinale = ultimo ? ultimo.saldo : null;
   if (panoramica.chiusure.length && info.saldoFinale != null) {
     if (panoramica.chiusure.some(x => Math.abs(x - info.saldoFinale) < T)) info.chiusuraTorna = true;
-    else info.avvisi.push(`Il saldo finale che leggo (${virg(info.saldoFinale)} €) non è uguale a quello scritto nel riepilogo del documento.`);
+    else info.saldoFinaleDiverso = true;
   }
-  if (panoramica.aperture.length && info.saldoIniziale == null && righe.length) info.avvisi.push('Il saldo iniziale scritto nel riepilogo non coincide con il primo movimento letto: forse mancano dei movimenti.');
+  if (panoramica.aperture.length && info.saldoIniziale == null && righe.length) info.saldoInizialeDiverso = true;
+  // quadratura: saldo iniziale + tutti i movimenti sicuri deve dare il saldo finale
+  const sicure = righe.filter(r => !r.dubbio && r.importo != null);
+  info.somma = arr2(sicure.reduce((s, r) => s + r.importo, 0));
+  if (info.saldoIniziale != null && info.saldoFinale != null) info.differenza = arr2(info.saldoFinale - info.saldoIniziale - info.somma);
   info.controllate = controllate;
-  info.verificato = controllate > 0 && giuste === controllate && righe.every(r => !r.dubbio) && !info.avvisi.length;
+  info.verificato = controllate > 0 && giuste === controllate && righe.every(r => !r.dubbio) && !info.avvisi.length && !info.saldoFinaleDiverso && !info.saldoInizialeDiverso && (info.differenza == null || Math.abs(info.differenza) < T);
   return info;
 }
 
-export async function leggiPDF(buffer) {
-  const righe = await righePDF(buffer);
+// ---- lettura delle righe della tabella ----
+const RX_PIEDE = /^(trade republic bank|pagina\s+\d|page\s+\d|seite\s+\d|\d+\s*(\/|di|of|von)\s*\d+$|brunnenstra)/i;
+const RX_RIPORTO = /^(saldo\s+(riportato|precedente|iniziale|finale|di apertura|di chiusura|attuale|a riporto)|riporto|totale|subtotale|total\b|brought forward|carried forward|übertrag|zwischensumme)/i;
+const eMese = s => !!(MESI[s.toLowerCase().replace('.', '').slice(0, 3)] || MESI[s.toLowerCase().replace('.', '').slice(0, 4)]);
+const pezzoData = s => RX_INIZIO_DATA.test(s) || /^\d{4}$/.test(s) || (/^[a-zä]{3,9}\.?(\s+\d{4})?$/i.test(s) && eMese(s.split(/[\s.]/)[0]));
+
+// Tutte le ipotesi ragionevoli su "quale cifra è l'importo e quale è il saldo" in una riga.
+function ipotesi(celle, col, amountCols) {
+  const cs = celle.map(c => ({ c, v: leggiImporto(c.s) })).filter(x => x.v != null).sort((a, b) => (a.c.x + a.c.x2) - (b.c.x + b.c.x2));
+  const vicina = (c, ammesse) => {
+    const cx = (c.x + c.x2) / 2; let best = null, d = 1e9;
+    for (const k of ammesse) {
+      const dd = Math.min(Math.abs(cx - col[k].cx), Math.abs(c.x2 - col[k].x2), Math.abs(c.x - col[k].x));
+      if (dd < d) { d = dd; best = k; }
+    }
+    return best;
+  };
+  const segno = x => { // + se è nella colonna delle entrate, - se in quella delle uscite
+    const amm = ['entrata', 'uscita'].filter(k => col[k]);
+    if (!amm.length) return 1;
+    return vicina(x.c, amm) === 'uscita' ? -1 : 1;
+  };
+  const out = []; const aggiungi = (importo, saldo) => { if (!out.some(o => o.importo === importo && o.saldo === saldo)) out.push({ importo, saldo }); };
+  // 1) secondo le colonne dell'intestazione
+  let entrata = null, uscita = null, saldo = null;
+  for (const x of cs) {
+    const k = vicina(x.c, amountCols);
+    if (k === 'entrata' && entrata == null) entrata = Math.abs(x.v);
+    else if (k === 'uscita' && uscita == null) uscita = Math.abs(x.v);
+    else if (k === 'saldo' && saldo == null) saldo = x.v;
+  }
+  // entrata e uscita insieme nella stessa riga non può essere: una delle due cifre è stata messa nella colonna sbagliata.
+  // In quel caso questa ipotesi non vale e decide l'ordine nella riga (sotto), controllato con i saldi.
+  if (!(entrata != null && uscita != null)) aggiungi(entrata != null ? entrata : uscita != null ? -uscita : null, saldo);
+  // 2) secondo l'ordine nella riga: l'ultima cifra è il saldo, quella prima è l'importo
+  if (cs.length >= 2) {
+    const sal = cs[cs.length - 1];
+    for (let j = cs.length - 2; j >= 0; j--) aggiungi(Math.abs(cs[j].v) * segno(cs[j]), sal.v);
+  }
+  // 3) colonne scambiate: il saldo viene prima dell'importo
+  if (cs.length === 2) aggiungi(Math.abs(cs[1].v) * segno(cs[1]), cs[0].v);
+  return { cand: out, doppio: false };
+}
+
+export async function leggiPDF(buffer, opz = {}) {
+  const righe = await righePDF(buffer, opz);
   if (!righe.length) throw new Error('Il PDF non contiene testo leggibile (forse è una foto o una scansione).');
   const { anno: annoDoc, fine: fineDoc } = periodoDelDocumento(righe);
   const panoramica = leggiPanoramica(righe);
   let col = null, inTabella = false, corrente = null, ultimaY = null, ultimaPag = null;
   const grezzi = [];
+  const pagineConRighe = new Set();
+  let intestazioni = 0;
   const chiudi = () => { if (corrente) grezzi.push(corrente); corrente = null; };
+  const haImporti = c => c && c.importi.length > 0;
 
   for (let i = 0; i < righe.length; i++) {
     const r = righe[i];
     const h = cercaIntestazione(r, righe[i + 1] && righe[i + 1].pagina === r.pagina ? righe[i + 1] : null);
-    if (h) { chiudi(); col = h; inTabella = true; ultimaY = r.y; ultimaPag = r.pagina; if (righe[i + 1] && Math.abs(righe[i + 1].y - r.y) < 14 && righe[i + 1].celle.every(c => !RX_INIZIO_DATA.test(c.s))) i++; continue; }
+    if (h) {
+      // intestazione ripetuta a ogni pagina: non è un movimento. Una riga rimasta a metà tra due pagine resta aperta.
+      if (haImporti(corrente) || (corrente && r.pagina === ultimaPag)) chiudi();
+      col = h; inTabella = true; ultimaY = null; ultimaPag = r.pagina; intestazioni++;
+      if (righe[i + 1] && righe[i + 1].pagina === r.pagina && Math.abs(righe[i + 1].y - r.y) < 14 && righe[i + 1].celle.every(c => !RX_INIZIO_DATA.test(c.s))) i++;
+      continue;
+    }
     if (!inTabella) continue;
-    if (r.pagina !== ultimaPag) { chiudi(); ultimaPag = r.pagina; ultimaY = null; }
+    if (r.pagina !== ultimaPag) { if (haImporti(corrente)) chiudi(); ultimaPag = r.pagina; ultimaY = null; }
     const prima = r.celle[0];
     const limiteData = col.tipo ? col.tipo.x - 2 : col.descr.x - 2;
     if (prima && prima.x < limiteData + 2 && RX_FINE_TABELLA.test(prima.s.toUpperCase())) { chiudi(); inTabella = false; continue; }
+    // piè di pagina e totali/riporti ripetuti: non sono movimenti e non vanno attaccati al movimento sopra
+    if (prima && prima.x < limiteData + 2 && RX_PIEDE.test(prima.s.trim())) { if (haImporti(corrente)) chiudi(); ultimaY = null; continue; }
     // una nuova operazione inizia con la data nella prima colonna (anche "01" da solo, con mese e anno sulle righe sotto)
     const inizia = prima && prima.x < limiteData && RX_INIZIO_DATA.test(prima.s);
+    if (!inizia && prima && RX_RIPORTO.test(prima.s.trim()) && r.celle.some(c => RX_IMPORTO.test(c.s))) { if (haImporti(corrente)) chiudi(); ultimaY = null; continue; }
     if (inizia) {
       chiudi();
-      corrente = { date: [], tipo: [], descr: [], importi: [] };
+      corrente = { date: [], tipo: [], descr: [], importi: [], pagina: r.pagina };
+      pagineConRighe.add(r.pagina);
     } else if (!corrente) {
       continue;
     } else if (ultimaY != null && ultimaY - r.y > 22) {
@@ -330,7 +443,7 @@ export async function leggiPDF(buffer) {
     for (const c of r.celle) {
       if (/^(€|EUR)$/.test(c.s)) continue;
       if (RX_IMPORTO.test(c.s) && c.x > (col.descr ? col.descr.x + 20 : limiteData)) { corrente.importi.push(c); continue; }
-      if (c.x < limiteData) corrente.date.push(c.s);
+      if (c.x < limiteData) { if (pezzoData(c.s)) corrente.date.push(c.s); }
       else if (col.tipo && col.descr && c.x < col.descr.x - 2) corrente.tipo.push(c.s);
       else if (col.tipo && !col.descr) corrente.tipo.push(c.s);
       else corrente.descr.push(c.s);
@@ -338,6 +451,7 @@ export async function leggiPDF(buffer) {
   }
   chiudi();
   if (!col) return leggiPDFsenzaColonne(righe, annoDoc, fineDoc, panoramica);
+  if (opz.progresso) opz.progresso({ fase: 'controllo', righe: grezzi.length });
 
   const amountCols = ['entrata', 'uscita', 'saldo'].filter(k => col[k]);
   const out = []; const scartate = [];
@@ -345,30 +459,26 @@ export async function leggiPDF(buffer) {
     const testoData = g.date.join(' ');
     let data = leggiData(testoData, annoDoc);
     const descrTesto = g.descr.join(' ').replace(/\s+/g, ' ').trim() || g.tipo.join(' ');
-    if (!data) { scartate.push({ data: null, descr: descrTesto || '(riga senza descrizione)', motivo: 'non riesco a leggere la data' + (testoData ? ' «' + testoData.slice(0, 20) + '»' : '') }); continue; }
+    if (!data) { scartate.push({ data: null, descr: descrTesto || '(riga senza descrizione)', motivo: 'non riesco a leggere la data' + (testoData ? ' «' + testoData.slice(0, 20) + '»' : ''), pagina: g.pagina }); continue; }
     if (fineDoc && !/\d{4}/.test(testoData) && data > fineDoc) data = menoUnAnno(data); // "dic" senza anno in un estratto dic–gen
-    let entrata = null, uscita = null, saldo = null;
-    for (const c of g.importi) {
-      const cx = (c.x + c.x2) / 2;
-      let best = null, d = 1e9;
-      for (const k of amountCols) {
-        const dd = Math.min(Math.abs(cx - col[k].cx), Math.abs(c.x2 - col[k].x2), Math.abs(c.x - col[k].x));
-        if (dd < d) { d = dd; best = k; }
-      }
-      const v = leggiImporto(c.s);
-      if (v == null) continue;
-      if (best === 'entrata' && entrata == null) entrata = Math.abs(v);
-      else if (best === 'uscita' && uscita == null) uscita = Math.abs(v);
-      else if (best === 'saldo' && saldo == null) saldo = v;
-    }
-    const x = { data, importo: entrata != null && uscita == null ? entrata : uscita != null && entrata == null ? -uscita : null, tipo: g.tipo.join(' ').trim(), descr: descrTesto, saldo };
-    if (entrata != null && uscita != null) x.dubbioLettura = 'trovo sia un\'entrata sia un\'uscita nella stessa riga';
+    const ip = ipotesi(g.importi, col, amountCols);
+    const x = { data, importo: null, tipo: g.tipo.join(' ').trim(), descr: descrTesto, saldo: null, cand: ip.cand, pagina: g.pagina };
+    if (!ip.cand.length) x.cand = [{ importo: null, saldo: null }];
     out.push(x);
   }
   if (!out.length && !scartate.length) throw new Error('Ho trovato la tabella ma nessun movimento: il formato di questo PDF è diverso da quello che conosco.');
   const info = verificaConti(out, panoramica);
   info.scartate.push(...scartate);
-  const finali = out.filter(x => x.importo !== 0);
+  info.pagine = righe.numPagine || null;
+  info.righeTabella = grezzi.length;
+  // pagine in mezzo al documento senza nessun movimento: potrebbero essere state saltate
+  info.pagineSenzaMovimenti = [];
+  if (info.pagine) {
+    const prime = Math.min(...pagineConRighe), ultime = Math.max(...pagineConRighe);
+    for (let p = prime; p <= ultime; p++) if (!pagineConRighe.has(p)) info.pagineSenzaMovimenti.push(p);
+  }
+  if (info.pagine > 150) info.avvisi.push(`È un estratto molto lungo (${info.pagine} pagine). Per le prossime volte è più comodo e più veloce caricare un anno per volta.`);
+  const finali = out.filter(x => x.importo !== 0).map(({ cand, ...resto }) => resto);
   finali.info = info;
   return finali;
 }
@@ -399,10 +509,12 @@ function leggiPDFsenzaColonne(righe, annoDoc, fineDoc, panoramica) {
 }
 
 // ---------- ingresso unico ----------
-export async function leggiFile(file) {
+// opz.progresso({fase:'lettura', pagina, di}) per la barra di avanzamento; opz.annulla = {annullato:true} per interrompere.
+export async function leggiFile(file, opz = {}) {
   const nome = file.name || 'file';
   const pdf = /\.pdf$/i.test(nome) || file.type === 'application/pdf';
-  const grezzi = pdf ? await leggiPDF(await file.arrayBuffer()) : leggiCSV(await file.text());
+  if (file.size > MAX_BYTE) throw new ErroreLettura(`Il file pesa ${Math.round(file.size / 1048576)} MB: è troppo grande per essere letto su un telefono. ${COME_DIVIDERE}`, 'lungo');
+  const grezzi = pdf ? await leggiPDF(await file.arrayBuffer(), opz) : leggiCSV(await file.text());
   // identificatore stabile: stessi dati -> stesso id (così due estratti che si sovrappongono non duplicano)
   const visti = new Map();
   const out = grezzi.map((g, i) => {

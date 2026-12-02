@@ -6,29 +6,27 @@
 <!-- Blocco di sicurezza: l'app può parlare SOLO con il proprio sito e con Claude (consigli facoltativi, solo totali arrotondati, solo se premi il pulsante). -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; connect-src 'self' https://api.anthropic.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#0f6b4f">
+<meta name="theme-color" content="#0b0e13">
+<meta name="color-scheme" content="dark">
 <title>Soldi</title>
+<style>:root{color-scheme:dark}html,body{background:#0b0e13;color:#eef1f6}</style>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icona.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icona.svg">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>💶 Soldi</h1>
+<header class="top">
+  <span class="logo">Soldi</span>
   <span id="versione" class="versione"></span>
-  <a href="#dati" class="dati" aria-label="Dati e caricamento">⚙️ Dati</a>
+  <nav id="menu-pc" aria-label="Sezioni"></nav>
 </header>
-<div id="banner-finti" class="banner" hidden>Stai guardando dati <b>FINTI</b>, inventati per provare. <a href="#dati">Carica il tuo estratto conto</a></div>
+<div id="banner-finti" class="banner" hidden>Dati <b>FINTI</b>, inventati per provare. <a href="#dati">Carica il tuo estratto conto</a></div>
 <main id="principale"><p class="scheda">Caricamento…</p></main>
 <div id="toast" class="toast" role="status" hidden></div>
 <div id="conferma" class="conferma" hidden></div>
-<nav>
-  <a href="#oggi">☀️<span>Oggi</span></a>
-  <a href="#spese">🧾<span>Spese</span></a>
-  <a href="#investimenti">📈<span>Investimenti</span></a>
-  <a href="#obiettivi">🎯<span>Obiettivi</span></a>
-</nav>
+<div id="novita-velo" class="velo" hidden></div>
+<nav class="barra" id="menu-tel" aria-label="Sezioni"></nav>
 <script type="module" src="app.js"></script>
 </body>
 </html>

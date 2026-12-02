@@ -86,7 +86,7 @@ export function classifica(m, regole) {
   if (regole && regole[k]) { m.cat = regole[k]; return m; }
   if (RX_TASSE.test(testo) && !/carta|card/i.test(m.tipo || '')) { m.cat = 'Tasse e commissioni'; return m; }
   for (const [cat, rx] of RX_PAROLE) if (rx.test(m.descr || '') || (cat === 'Contanti' && rx.test(testo))) { m.cat = cat; return m; }
-  if (/bonifico|transfer|überweisung|sepa/i.test(m.tipo || '')) { m.cat = 'Bonifici inviati'; return m; }
+  if (/bonifico|trasferimento|transfer|überweisung|sepa/i.test(m.tipo || '')) { m.cat = 'Bonifici inviati'; return m; }
   m.cat = 'Altro'; return m;
 }
 

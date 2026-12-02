@@ -6,6 +6,8 @@ const MESI = {
   ago: 8, aug: 8, set: 9, sep: 9, sept: 9, ott: 10, oct: 10, okt: 10, nov: 11, dic: 12, dec: 12, dez: 12
 };
 
+export const SOGLIA_IMPORTO = 100000; // un singolo movimento oltre questa cifra non si somma: va controllato a mano
+
 export function leggiImporto(s) {
   if (s == null) return null;
   let t = String(s).replace(/ /g, ' ').replace(/[€\s]|EUR/gi, '').trim();
@@ -407,6 +409,7 @@ export async function leggiFile(file) {
     const base = [g.data, g.importo == null ? '?' : g.importo.toFixed(2), (g.descr || '').toLowerCase().replace(/\s+/g, ' '), g.saldo == null ? '' : g.saldo.toFixed(2)].join('|');
     const n = (visti.get(base) || 0) + 1; visti.set(base, n);
     const { dubbioLettura, ...resto } = g;
+    if (!resto.dubbio && resto.importo != null && Math.abs(resto.importo) > SOGLIA_IMPORTO) resto.dubbio = `importo troppo grande (${virg(Math.abs(resto.importo))} €): da controllare, non lo sommo`;
     return { ...resto, id: hash(base + '#' + n), ord: i, fonte: pdf ? 'pdf' : 'csv' };
   });
   out.info = grezzi.info || { scartate: [], avvisi: [], verificato: false, saldoFinale: null };

@@ -3,12 +3,12 @@
 // i consigli sugli investimenti, che mandano a Claude un riassunto di soli totali arrotondati (vedi consigli.js).
 'use strict';
 import * as M from './motore.js';
-import { leggiFile } from './lettori.js';
+import { leggiFile, SOGLIA_IMPORTO } from './lettori.js';
 import { estrattoFinto } from './finti.js';
 import { linee, colonne, attivaGrafici } from './grafici.js';
 import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from './consigli.js';
 
-export const VERSIONE = '1.3.0';
+export const VERSIONE = '1.3.1';
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
 const chiaveClaude = () => { try { return localStorage.getItem(CHIAVE_CLAUDE) || ''; } catch { return ''; } };
@@ -20,6 +20,15 @@ const AVVERTENZA = 'Queste sono informazioni e calcoli fatti sui tuoi dati, non 
 // ---------- stato ----------
 function vuoto() { return { movimenti: [], file: [], regole: {}, impostazioni: {}, obiettivi: [], valori: {}, saldoManuale: null, demo: false }; }
 let stato = carica();
+// pulizia all'avvio: importi assurdi (letti male da versioni vecchie) e dati finti mischiati a quelli veri
+let pulitiAvvio = 0;
+(function pulisci() {
+  const n0 = stato.movimenti.length;
+  const veri = stato.movimenti.some(m => m.fonte !== 'finto' && m.fonte !== 'manuale');
+  stato.movimenti = stato.movimenti.filter(m => !(veri && m.fonte === 'finto') && !(Math.abs(m.importo) > SOGLIA_IMPORTO));
+  pulitiAvvio = n0 - stato.movimenti.length;
+  if (pulitiAvvio) { if (veri) stato.demo = false; try { localStorage.setItem(CHIAVE, JSON.stringify(stato)); } catch {} }
+})();
 function carica() { try { return Object.assign(vuoto(), JSON.parse(localStorage.getItem(CHIAVE)) || {}); } catch { return vuoto(); } }
 function salva() { try { localStorage.setItem(CHIAVE, JSON.stringify(stato)); } catch (e) { avviso('Memoria del telefono piena: non riesco a salvare.'); } }
 
@@ -324,11 +333,11 @@ function pObiettivi() {
 function pDati() {
   const imp = stato.impostazioni;
   const files = stato.file.length ? `<ul class="movimenti">${stato.file.map(f => `<li><div><b>${esc(f.nome)}</b><small>dal ${dataBreve(f.da)} al ${dataLunga(f.a)} · caricato il ${dataBreve(f.il.slice(0, 10))}</small></div><span>${f.n} mov.${f.cid ? ` <button class="bottone piccolo secondario" data-az="togli-file" data-cid="${esc(f.cid)}">Togli</button>` : ""}</span></li>`).join('')}</ul>` : '<p>Nessun file caricato.</p>';
-  return scheda('Carica l\'estratto conto', `
+  return scheda('Ricominciare da capo', `<p class="nota">Se le cifre non ti sembrano giuste: cancella tutto e ricondividi l'estratto conto.</p><button class="bottone pericolo" data-az="cancella">Cancella tutti i dati e ricomincia</button>${pulitiAvvio ? `<p class="esito-dubbio">All'apertura ho tolto ${pulitiAvvio} movimenti con cifre non credibili o dati finti.</p>` : ''}`) + scheda('Carica l\'estratto conto', `
       <label class="bottone grande">📄 Scegli il file (PDF o CSV)<input type="file" accept=".pdf,.csv,.txt,application/pdf,text/csv" multiple data-carica hidden></label>
       <p class="nota">Una volta al mese: scarica l'estratto conto da Trade Republic e caricalo qui. Il file viene letto su questo telefono e non va da nessuna parte.</p>
       ${comeScaricare()}<h3>File caricati</h3>${files}
-      ${stato.demo ? '<button class="bottone secondario" data-az="togli-finti">Togli i dati finti</button>' : `<button class="bottone secondario" data-az="finti">Prova con dati finti</button>`}`) +
+      ${stato.demo ? '<button class="bottone secondario" data-az="togli-finti">Togli i dati finti</button>' : (stato.file.length || stato.movimenti.length ? '' : `<button class="bottone secondario" data-az="finti">Prova con dati finti</button>`)}`) +
     scheda('Dal menu «Condividi»', `<p>Da Trade Republic genera l'estratto conto (PDF), tocca <b>Condividi</b> e scegli <b>Soldi</b>: lo legge subito. Funziona solo con Soldi installata sul telefono (Chrome → ⋮ → «Aggiungi a schermata Home» / «Installa app»). Il file resta sul telefono e viene tolto appena letto.</p>`) +
     scheda('Stipendio', A.stip && A.stip.trovato
       ? `<p>Trovato da solo: <b>${esc(A.stip.nome)}</b>, circa ${euro(A.stip.importo)} verso il giorno ${A.stip.giorno} di ogni mese (${A.stip.volte} volte).</p>`
@@ -337,8 +346,7 @@ function pDati() {
         <label>Che giorno del mese<input name="giorno" inputmode="numeric" value="${imp.stipendioGiorno || ''}"></label><button class="bottone">Salva</button></form>`) +
     scheda('Copia di sicurezza', `<p class="piccolo">I dati vivono solo in questo browser: se cancelli i dati del browser o cambi telefono si perdono (basta ricaricare gli estratti conto). Puoi salvare una copia in un file sul telefono.</p>
       <button class="bottone secondario" data-az="esporta">Salva una copia sul telefono</button>
-      <label class="bottone secondario">Ripristina da una copia<input type="file" accept=".json,application/json" data-ripristina hidden></label>
-      <button class="bottone pericolo" data-az="cancella">Cancella tutti i dati dell'app</button>`) +
+      <label class="bottone secondario">Ripristina da una copia<input type="file" accept=".json,application/json" data-ripristina hidden></label>`) +
     scheda('Privacy e limiti', `<ul class="punti">
       <li>🔒 Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server e non manda i tuoi dati a nessuno (è bloccata anche tecnicamente: può parlare solo con il proprio sito e con Claude).</li>
       <li>🤖 Unica eccezione, solo se premi «Chiedi a Claude» nella schermata Investimenti: parte un riassunto di <b>soli totali arrotondati</b>, che puoi leggere prima. Niente movimenti, negozi, nomi o date.</li>

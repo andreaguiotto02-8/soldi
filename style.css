@@ -116,3 +116,17 @@ nav a { display: grid; justify-items: center; padding: .45rem 0 .5rem; text-deco
 nav a span { font-size: .72rem; }
 nav a.attiva { color: var(--accento); font-weight: 700; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom)); background: var(--testo); color: var(--carta); padding: .6rem 1rem; border-radius: 10px; max-width: 92vw; font-size: .9rem; z-index: 9; }
+
+/* schermata di conferma dopo un caricamento */
+.conferma { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.5); overflow-y: auto; padding: 1rem .75rem calc(1rem + env(safe-area-inset-bottom)); }
+.conferma[hidden] { display: none; }
+.conferma-scheda { background: var(--carta); border: 1px solid var(--bordo); border-radius: 14px; padding: 1rem; max-width: 36rem; margin: 0 auto; }
+.conferma-scheda h2 { margin-top: 0; }
+.conferma-scheda h3 { margin: 1rem 0 .2rem; font-size: .95rem; }
+.grande-riga { font-size: 1.05rem; line-height: 1.5; }
+.esito-ok { color: var(--verde); font-weight: 600; }
+.esito-dubbio { border-left: 4px solid var(--arancio); background: var(--accento-chiaro); padding: .5rem .7rem; border-radius: 8px; margin: .6rem 0; }
+.movimenti .neg { color: var(--rosso); } .movimenti .pos { color: var(--verde); }
+.azioni-conferma { display: grid; gap: .5rem; margin-top: 1rem; }
+.bottone.piccolo { padding: .15rem .5rem; font-size: .75rem; margin-left: .3rem; }
+.movimenti.dubbi li > div { white-space: normal; }

@@ -8,7 +8,7 @@ import { estrattoFinto } from './finti.js';
 import { linee, colonne, attivaGrafici } from './grafici.js';
 import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from './consigli.js';
 
-export const VERSIONE = '1.2.0';
+export const VERSIONE = '1.3.0';
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
 const chiaveClaude = () => { try { return localStorage.getItem(CHIAVE_CLAUDE) || ''; } catch { return ''; } };
@@ -323,7 +323,7 @@ function pObiettivi() {
 // ---------- DATI ----------
 function pDati() {
   const imp = stato.impostazioni;
-  const files = stato.file.length ? `<ul class="movimenti">${stato.file.map(f => `<li><div><b>${esc(f.nome)}</b><small>dal ${dataBreve(f.da)} al ${dataLunga(f.a)} · caricato il ${dataBreve(f.il.slice(0, 10))}</small></div><span>${f.n} mov.</span></li>`).join('')}</ul>` : '<p>Nessun file caricato.</p>';
+  const files = stato.file.length ? `<ul class="movimenti">${stato.file.map(f => `<li><div><b>${esc(f.nome)}</b><small>dal ${dataBreve(f.da)} al ${dataLunga(f.a)} · caricato il ${dataBreve(f.il.slice(0, 10))}</small></div><span>${f.n} mov.${f.cid ? ` <button class="bottone piccolo secondario" data-az="togli-file" data-cid="${esc(f.cid)}">Togli</button>` : ""}</span></li>`).join('')}</ul>` : '<p>Nessun file caricato.</p>';
   return scheda('Carica l\'estratto conto', `
       <label class="bottone grande">📄 Scegli il file (PDF o CSV)<input type="file" accept=".pdf,.csv,.txt,application/pdf,text/csv" multiple data-carica hidden></label>
       <p class="nota">Una volta al mese: scarica l'estratto conto da Trade Republic e caricalo qui. Il file viene letto su questo telefono e non va da nessuna parte.</p>
@@ -360,29 +360,122 @@ async function mostraNovita() {
 // ---------- azioni ----------
 const numero = s => { const n = Number(String(s ?? '').replace(/\s|€/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(n) ? n : null; };
 
+// ---------- caricamento di un estratto conto + schermata di conferma ----------
+const LETTORE = 2; // versione del lettore: i movimenti letti dalle versioni precedenti (senza 'lv') vengono sostituiti
+let ultimoPrima = null; // copia dei dati di prima dell'ultimo caricamento (solo in memoria): serve a «Annulla questo caricamento»
+const gm = iso => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '—';
+const euroSegno = n => (n > 0 ? '+' : '') + euro(n);
+const gmA = iso => iso ? gm(iso) + '/' + iso.slice(0, 4) : '—';
+
+function conferma(html) {
+  const el = document.getElementById('conferma'); if (!el) return;
+  el.innerHTML = `<div class="conferma-scheda" role="dialog" aria-modal="true">${html}</div>`;
+  el.hidden = false; el.scrollTop = 0;
+}
+function chiudiConferma() { const el = document.getElementById('conferma'); if (el) { el.hidden = true; el.innerHTML = ''; } }
+
 async function importa(files) {
-  const nuovi = []; const errori = []; const info = [];
-  avviso('Sto leggendo…');
+  conferma(`<h2>⏳ Sto leggendo…</h2><p>${files.map(f => '<b>' + esc(f.name || 'file') + '</b>').join(', ')}</p><p class="nota">Il file viene letto su questo telefono. Non viene salvato e non va da nessuna parte.</p>`);
+  const prima = JSON.stringify(stato);
+  const risultati = []; const errori = [];
   for (const f of files) {
     try {
       if (/^image\//.test(f.type) || /\.(png|jpe?g|webp|heic)$/i.test(f.name || '')) throw new Error('è una foto, non un estratto conto: da Trade Republic condividi il file PDF dell\'estratto.');
       const movs = await leggiFile(f);
-      const date = movs.map(m => m.data).sort();
-      info.push({ nome: f.name, da: date[0], a: date[date.length - 1], n: movs.length, il: new Date().toISOString() });
-      nuovi.push(...movs);
-    } catch (e) { errori.push(`${f.name}: ${e.message || e}`); }
+      const info = movs.info || { scartate: [], avvisi: [], verificato: false };
+      const dubbi = [
+        ...movs.filter(m => m.dubbio).map(m => ({ data: m.data, descr: m.descr, importo: m.importo, motivo: m.dubbio })),
+        ...(info.scartate || [])
+      ];
+      const buoni = movs.filter(m => !m.dubbio && m.importo != null);
+      risultati.push({ nome: f.name || 'file', buoni, dubbi, info });
+    } catch (e) { errori.push({ nome: f.name || 'file', msg: messaggioErrore(e) }); }
   }
-  if (!nuovi.length) { avviso('Non ho letto niente. ' + errori.join(' ')); return; }
+  const totBuoni = risultati.reduce((n, r) => n + r.buoni.length, 0);
+  if (!totBuoni) {
+    // niente di affidabile: non si tocca nulla e lo si dice chiaramente
+    const dubbi = risultati.flatMap(r => r.dubbi);
+    conferma(`<h2>⚠️ Non ho caricato niente</h2>
+      ${errori.map(e => `<p><b>${esc(e.nome)}</b>: ${esc(e.msg)}</p>`).join('')}
+      ${dubbi.length ? `<p>Non sono riuscito a leggere in modo affidabile ${dubbi.length === 1 ? 'la riga' : 'le ' + dubbi.length + ' righe'} di questo file, quindi non ho aggiunto nulla (meglio niente che cifre sbagliate).</p>${elencoDubbi(dubbi)}` : ''}
+      <p class="nota">I tuoi dati sono rimasti com'erano. Se il file è un estratto conto di Trade Republic e continua a non andare, prova con l'esportazione CSV delle transazioni.</p>
+      <button class="bottone" data-az="chiudi-conferma">Ho capito</button>`);
+    return;
+  }
+  ultimoPrima = prima;
+  const cid = 'c' + Date.now().toString(36);
   if (stato.demo) { stato.movimenti = []; stato.file = []; stato.demo = false; }
+  const idsPrima = new Set(stato.movimenti.map(m => m.id));
+  // movimenti letti da una versione precedente del lettore nello stesso periodo: si rileggono (altrimenti restano doppioni o cifre sbagliate)
+  let sostituiti = 0;
+  for (const r of risultati) {
+    if (!r.buoni.length) continue;
+    const date = r.buoni.map(m => m.data).sort();
+    r.da = date[0]; r.a = date[date.length - 1];
+    const n0 = stato.movimenti.length;
+    stato.movimenti = stato.movimenti.filter(m => !((m.fonte === 'pdf' || m.fonte === 'csv') && !m.lv && m.data >= r.da && m.data <= r.a));
+    sostituiti += n0 - stato.movimenti.length;
+    // le spese segnate a mano nei giorni coperti dal file ora sono nel file: si tolgono
+    stato.movimenti = stato.movimenti.filter(m => !(m.fonte === 'manuale' && m.data >= r.da && m.data <= r.a));
+  }
   const ids = new Set(stato.movimenti.map(m => m.id));
-  // le spese segnate a mano nei giorni coperti dal file ora sono nel file: si tolgono
-  for (const i of info) stato.movimenti = stato.movimenti.filter(m => !(m.fonte === 'manuale' && m.data >= i.da && m.data <= i.a));
-  let aggiunti = 0;
   const ordBase = stato.movimenti.reduce((mx, m) => Math.max(mx, m.ord || 0), 0) + 1;
-  for (const m of nuovi) if (!ids.has(m.id)) { ids.add(m.id); stato.movimenti.push({ ...m, ord: ordBase + m.ord }); aggiunti++; }
-  stato.file.push(...info);
+  let aggiunti = 0, nuovi = 0;
+  for (const r of risultati) {
+    r.nuovi = 0;
+    for (const m of r.buoni) {
+      if (ids.has(m.id)) continue;
+      ids.add(m.id); aggiunti++;
+      if (!idsPrima.has(m.id)) { nuovi++; r.nuovi++; }
+      const { dubbio, ...pulito } = m;
+      stato.movimenti.push({ ...pulito, ord: ordBase + m.ord, lv: LETTORE, cid });
+    }
+    if (r.buoni.length) stato.file.push({ nome: r.nome, da: r.da, a: r.a, n: r.buoni.length, il: new Date().toISOString(), cid });
+  }
   salva(); location.hash = '#oggi'; disegna();
-  avviso(`Letti ${nuovi.length} movimenti, ${aggiunti} nuovi${nuovi.length - aggiunti ? `, ${nuovi.length - aggiunti} c'erano già` : ''}.` + (errori.length ? ' Problemi: ' + errori.join(' ') : ''));
+
+  // ---- schermata di conferma ----
+  const tutti = risultati.flatMap(r => r.buoni);
+  const dubbi = risultati.flatMap(r => r.dubbi);
+  const avvisi = risultati.flatMap(r => r.info.avvisi || []);
+  const da = tutti.map(m => m.data).sort()[0], a = tutti.map(m => m.data).sort().pop();
+  const ultimoR = risultati.filter(r => r.buoni.length).pop();
+  const saldoBuono = [...ultimoR.buoni].reverse().find(m => m.saldo != null);
+  const saldoTesto = saldoBuono ? euro(saldoBuono.saldo) : 'non indicato nel file';
+  const verificati = risultati.every(r => r.info.verificato) && !dubbi.length;
+  const primi = tutti.slice(0, 8);
+  conferma(`
+    <h2>${verificati ? '✅ Estratto letto' : '⚠️ Estratto letto, con qualche dubbio'}</h2>
+    <p class="grande-riga"><b>${tutti.length} movimenti</b>, <b>${nuovi} nuovi</b>, dal <b>${gmA(da)}</b> al <b>${gmA(a)}</b>, saldo <b>${saldoTesto}</b></p>
+    <p class="nota">${risultati.filter(r => r.buoni.length).map(r => esc(r.nome)).join(', ')} — il file non è stato salvato né mandato da nessuna parte.</p>
+    ${verificati ? `<p class="esito-ok">✔ Controllo fatto: ogni importo torna con il saldo scritto nell'estratto.</p>` : ''}
+    ${!verificati && !dubbi.length && !avvisi.length ? `<p class="nota">Non ho potuto controllare tutti gli importi con i saldi del file: dai un'occhiata alla lista qui sotto.</p>` : ''}
+    ${avvisi.map(t => `<p class="esito-dubbio">⚠️ ${esc(t)}</p>`).join('')}
+    ${sostituiti ? `<p class="nota">Ho rimesso a posto ${sostituiti} movimenti dello stesso periodo che erano stati letti da una versione precedente dell'app.</p>` : ''}
+    ${errori.length ? errori.map(e => `<p class="esito-dubbio">${esc(e.nome)}: ${esc(e.msg)}</p>`).join('') : ''}
+    ${dubbi.length ? `<div class="esito-dubbio"><b>Non sono sicuro di ${dubbi.length === 1 ? 'questa riga' : 'queste ' + dubbi.length + ' righe'}</b>: le ho lasciate fuori, così i totali non sono falsati. Se servono, scrivile a mano da «Oggi».${elencoDubbi(dubbi)}</div>` : ''}
+    <h3>Primi movimenti letti</h3>
+    <ul class="movimenti">${primi.map(m => `<li><div><b>${esc(M.nomeBello(m.descr) || m.tipo || 'Movimento')}</b><small>${gm(m.data)}${m.tipo ? ' · ' + esc(m.tipo) : ''}</small></div><span class="${m.importo < 0 ? 'neg' : 'pos'}">${euroSegno(m.importo)}</span></li>`).join('')}</ul>
+    ${tutti.length > primi.length ? `<p class="nota">…e altri ${tutti.length - primi.length}.</p>` : ''}
+    <div class="azioni-conferma">
+      <button class="bottone" data-az="chiudi-conferma">Va bene</button>
+      <button class="bottone secondario" data-az="annulla-caricamento">Annulla questo caricamento</button>
+    </div>`);
+}
+function messaggioErrore(e) {
+  const m = String((e && e.message) || e || ''), n = (e && e.name) || '';
+  if (n === 'PasswordException') return 'il PDF è protetto da password: aprilo e salvalo senza password.';
+  if (n === 'InvalidPDFException' || n === 'MissingPDFException' || /Invalid PDF|Missing PDF|XRef/i.test(m)) return 'il file non è un PDF valido oppure è rovinato.';
+  return m;
+}
+function elencoDubbi(dubbi) {
+  return `<ul class="movimenti dubbi">${dubbi.slice(0, 12).map(d => `<li><div><b>${esc(M.nomeBello(d.descr) || 'Riga')}</b><small>${d.data ? gm(d.data) + ' · ' : ''}${esc(d.motivo)}</small></div><span>${d.importo != null ? euroSegno(d.importo) : '?'}</span></li>`).join('')}</ul>${dubbi.length > 12 ? `<p class="nota">…e altre ${dubbi.length - 12}.</p>` : ''}`;
+}
+function annullaCaricamento() {
+  if (ultimoPrima == null) { chiudiConferma(); return; }
+  try { stato = Object.assign(vuoto(), JSON.parse(ultimoPrima)); } catch { stato = vuoto(); }
+  ultimoPrima = null; salva(); chiudiConferma(); disegna();
+  avviso('Caricamento annullato: i dati sono tornati come prima.');
 }
 
 function caricaFinti() {
@@ -395,7 +488,10 @@ function caricaFinti() {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-az]'); if (!b) return;
   const az = b.dataset.az;
-  if (az === 'finti') caricaFinti();
+  if (az === 'chiudi-conferma') chiudiConferma();
+  else if (az === 'annulla-caricamento') annullaCaricamento();
+  else if (az === 'togli-file') { if (confirm('Tolgo da Soldi i movimenti di questo file? (Il file originale non viene toccato.)')) { const c = b.dataset.cid; stato.movimenti = stato.movimenti.filter(m => m.cid !== c); stato.file = stato.file.filter(f => f.cid !== c); salva(); disegna(); avviso('Movimenti di quel file tolti.'); } }
+  else if (az === 'finti') caricaFinti();
   else if (az === 'togli-finti') { if (confirm('Tolgo i dati finti?')) { stato = vuoto(); salva(); disegna(); } }
   else if (az === 'filtro') { filtroCat = b.dataset.catF === filtroCat ? '' : b.dataset.catF; disegna(); }
   else if (az === 'togli') { stato.movimenti = stato.movimenti.filter(m => m.id !== b.dataset.id); salva(); disegna(); }
@@ -457,11 +553,14 @@ document.getElementById('versione').textContent = 'v' + VERSIONE;
 disegna();
 
 // File arrivato dal menu "Condividi" di Android: lo prendo dalla memoria privata del telefono, lo leggo e lo cancello.
+function nessunFile() {
+  conferma('<h2>⚠️ Non ho ricevuto nessun file</h2><p>Riprova a condividere l\'estratto conto da Trade Republic: nessun dato è stato cambiato.</p><button class="bottone" data-az="chiudi-conferma">Ho capito</button>');
+}
 async function riceviCondivisi() {
   const q = new URLSearchParams(location.search).get('condiviso');
   if (q === null) return;
   history.replaceState(null, '', location.pathname + location.hash);
-  if (q !== '1' || !('caches' in window)) { avviso('Non ho ricevuto nessun file. Riprova a condividere l\'estratto conto.'); return; }
+  if (q !== '1' || !('caches' in window)) { nessunFile(); return; }
   const files = [];
   try {
     const c = await caches.open('condiviso-soldi');
@@ -472,7 +571,7 @@ async function riceviCondivisi() {
     }
     for (const k of await c.keys()) await c.delete(k);
   } catch {}
-  if (!files.length) { avviso('Non ho ricevuto nessun file. Riprova a condividere l\'estratto conto.'); return; }
+  if (!files.length) { nessunFile(); return; }
   await importa(files);
 }
 riceviCondivisi();

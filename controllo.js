@@ -2,6 +2,7 @@
 // senza fidarsi del giudizio del lettore. Non cambia né toglie niente: dice solo quali righe guardare.
 'use strict';
 import { chiaveEsercente, mese, nomeBello, nomeMese, euro, dataLunga, oggiISO, piuGiorni } from './motore.js';
+import { NOMI_GENERE } from './trcsv.js';
 
 const cent = n => Math.round(n * 100);
 const mediana = v => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return !s.length ? 0 : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -10,6 +11,7 @@ const testoDi = m => ((m.tipo || '') + ' ' + (m.descr || '')).toLowerCase();
 // righe: TUTTE le righe lette (anche quelle dubbie), nell'ordine del file. info: saldi e periodo letti dal file.
 // giaSalvati: movimenti caricati prima (per trovare righe entrate due volte da file diversi).
 export function controllaCifre(righe, info = {}, giaSalvati = [], oggi = oggiISO()) {
+  if (info.trcsv) return controllaCSV(righe, info, oggi);
   const voci = [], segnate = new Map();
   const segna = (m, motivo) => { const v = segnate.get(m) || []; v.push(motivo); segnate.set(m, v); };
   const voce = (nome, esito, testo) => voci.push({ nome, esito, testo });
@@ -123,4 +125,35 @@ export function controllaCifre(righe, info = {}, giaSalvati = [], oggi = oggiISO
   const daGuardare = elenco.length > 0 || voci.some(v => v.esito === 'guarda');
   const parziale = voci.some(v => v.esito === 'nonposso');
   return { stato: daGuardare ? 'guarda' : parziale ? 'parziale' : 'ok', voci, righe: elenco.slice(0, 40), nRighe: elenco.length };
+}
+
+// CSV di Trade Republic: il file non ha il saldo, quindi si controllano date, doppioni, importi e somme per tipo.
+function controllaCSV(righe, info, oggi) {
+  const voci = [], elenco = [];
+  const voce = (nome, esito, testo) => voci.push({ nome, esito, testo });
+  const riga = (m, motivo) => elenco.push({ data: m.data, descr: nomeBello(m.descr || 'Movimento'), importo: m.importo, motivo });
+  for (const x of info.scartate || []) riga(x, x.motivo);
+  for (const m of righe) if (m.dubbio) riga(m, m.dubbio);
+  voce('Saldo', 'nonposso', 'Il file CSV non ha il saldo: il controllo «saldo iniziale + movimenti» non si può fare. Faccio gli altri.');
+  let date = 0;
+  for (const m of righe) if (m.data > piuGiorni(oggi, 1) || m.data < '2015-01-01') { date++; riga(m, m.data > oggi ? 'data nel futuro' : 'data troppo vecchia'); }
+  const senzaData = (info.scartate || []).filter(x => !x.data).length;
+  voce('Date', date || senzaData ? 'guarda' : 'ok', date || senzaData ? `${date + senzaData} date non tornano.` : `Tutte nel periodo dal ${dataLunga(info.periodo.da)} al ${dataLunga(info.periodo.a)}.`);
+  const codici = righe.map(m => m.id).filter(Boolean), doppi = codici.length - new Set(codici).size;
+  voce('Doppioni', doppi ? 'guarda' : 'ok', doppi ? `${doppi} operazioni ripetute.` : 'Ogni operazione ha il suo codice: nessuna contata due volte.' + (info.ripetute ? ` (${info.ripetute} ripetute nel file, tenute una volta.)` : ''));
+  const med = mediana(righe.map(m => Math.abs(m.importo)));
+  let strani = 0;
+  for (const m of righe) {
+    if (m.dubbio) continue;
+    const v = Math.abs(m.importo);
+    // solo carta e prelievi: bonifici e titoli possono essere grandi
+    if ((m.genere === 'carta' || m.genere === 'prelievo') && v >= 1000 && v > med * 15) { strani++; riga(m, `cifra molto più grande del solito (di solito circa ${euro(med)})`); }
+  }
+  const male = strani + righe.filter(m => m.dubbio).length + (info.scartate || []).length - senzaData;
+  voce('Importi', male ? 'guarda' : 'ok', male ? `${male} righe da guardare.` : 'Cifre, segni e valuta plausibili.');
+  const tipi = new Map();
+  for (const m of righe) if (!m.dubbio) { const t = tipi.get(m.genere) || { n: 0, c: 0 }; t.n++; t.c += cent(m.importo); tipi.set(m.genere, t); }
+  voce('Somme per tipo', tipi.has('altro') ? 'guarda' : 'ok', [...tipi].map(([g, t]) => `${NOMI_GENERE[g]} (${t.n}) ${euro(t.c / 100)}`).join(' · '));
+  const stato = elenco.length || voci.some(v => v.esito === 'guarda') ? 'guarda' : 'ok';
+  return { stato, voci, righe: elenco.slice(0, 40), nRighe: elenco.length };
 }

@@ -1,6 +1,7 @@
 // Motore dell'app Soldi: categorie, stipendio, spese fisse, avvisi, calcoli.
 // Tutto gira nel browser: nessun dato esce dal telefono.
 'use strict';
+import { categoriaMcc, nomeNormale, indovinaNome } from './trcsv.js';
 
 export const CATEGORIE = [
   'Spesa alimentare', 'Ristoranti e bar', 'Trasporti', 'Casa e bollette', 'Abbonamenti e app',
@@ -9,6 +10,8 @@ export const CATEGORIE = [
 ];
 export const DA_CONTROLLARE = 'Da controllare'; // categoria provvisoria finché Otto non risponde (o per sempre: nulla si blocca)
 export const DA_INTESA = 'Trasferimento da Intesa'; // soldi propri che passano da un conto all'altro: né entrata né risparmio
+export const TRASFERIMENTO = 'Trasferimento'; // soldi tuoi spostati (altri tuoi conti, PayPal): né spesa né entrata
+export const BONUS = 'Bonus investito';
 export const INIZIO_STIPENDIO = '2026-11-01'; // prima di questa data lo stipendio arrivava su Intesa
 const RX_BONIFICO = /bonifico|trasferimento|transfer|überweisung|sepa|inbound|incoming/i;
 const RX_INTESA = /\bintesa\b|sanpaolo|san paolo/i;
@@ -73,7 +76,8 @@ export function nomeBello(descr) {
 // Ordine delle regole (è lo stesso spiegato nella scheda «Come decido la categoria» dentro l'app).
 // m.incerto = true: l'app non è sicura e può fare una domanda. m.perche = il motivo, in parole semplici.
 // daIntesa = nomi (chiavi) dei bonifici in entrata che si ripetono ogni mese prima di INIZIO_STIPENDIO.
-export function classifica(m, regole, regoleEntrate, daIntesa) {
+export function classifica(m, regole, regoleEntrate, daIntesa, mioNome) {
+  if (m.genere && m.genere !== 'altro') return classificaTR(m, regole, regoleEntrate, daIntesa, mioNome);
   const testo = (m.tipo || '') + ' ' + (m.descr || '');
   const isin = (testo.match(RX_ISIN) || [])[1] || null;
   const k = chiaveEsercente(m.descr);
@@ -98,6 +102,7 @@ export function classifica(m, regole, regoleEntrate, daIntesa) {
     return esci('entrata', 'Entrate varie', 'bonifico o entrata che non riconosco', true);
   }
   m.gruppo = 'spesa';
+  if ((m.catManuale || (regole && regole[k])) === TRASFERIMENTO) return esci('trasferimento', TRASFERIMENTO, 'lo hai detto tu');
   if (m.catManuale) return esci('spesa', m.catManuale, 'lo hai scelto tu per questo movimento');
   if (regole && regole[k]) return esci('spesa', regole[k], 'lo hai detto tu per questo nome');
   if (RX_TASSE.test(testo) && !/carta|card/i.test(m.tipo || '')) return esci('spesa', 'Tasse e commissioni', 'è scritto che è una tassa o commissione');
@@ -106,6 +111,74 @@ export function classifica(m, regole, regoleEntrate, daIntesa) {
     if (trovata) return esci('spesa', cat, `il nome contiene «${trovata[2].toLowerCase()}»`);
   }
   return esci('spesa', DA_CONTROLLARE, RX_BONIFICO.test(m.tipo || '') ? 'bonifico inviato: non so a cosa serve' : 'nome che non conosco', true);
+}
+
+// Righe del CSV di Trade Republic: il tipo di operazione è scritto chiaro, non va indovinato.
+function classificaTR(m, regole, regoleEntrate, daIntesa, mioNome) {
+  const k = chiaveEsercente(m.descr), prima = m.data < INIZIO_STIPENDIO, g = m.genere;
+  const esci = (gruppo, cat, perche, incerto = false) => { m.gruppo = gruppo; m.cat = cat; m.perche = perche; m.incerto = incerto; return m; };
+  m.isin = (m.descr.match(RX_ISIN) || [])[1] || null;
+  if (g === 'acquisto' || g === 'vendita') return esci('investimento', 'Investimenti', g === 'vendita' ? 'vendita di titoli' : 'acquisto di titoli');
+  if (g === 'prelievo') return esci('prelievo', 'Contanti', 'prelievo di contanti: non è una spesa');
+  if (g === 'saveback') return esci('bonus', BONUS, 'bonus di Trade Republic che viene investito');
+  if (g === 'interessi' || g === 'dividendo') return esci(m.importo > 0 ? 'entrata' : 'spesa', m.importo > 0 ? 'Interessi e dividendi' : 'Tasse e commissioni', 'interessi o dividendi');
+  if (g === 'tassa' || g === 'costo-carta') return esci(m.importo > 0 ? 'entrata' : 'spesa', m.importo > 0 ? 'Rimborsi' : 'Tasse e commissioni', g === 'tassa' ? 'tassa' : 'costo della carta');
+  const scelta = m.catManuale || ((m.importo > 0 ? regoleEntrate : regole) || {})[k] || null;
+  const paypal = /paypal/i.test(m.descr);
+  if (g === 'bonifico-in') {
+    const mio = mioNome && nomeNormale(m.chi) === nomeNormale(mioNome);
+    if (scelta === DA_INTESA && prima) return esci('trasferimento', DA_INTESA, 'lo hai detto tu');
+    if (scelta === TRASFERIMENTO) return esci('trasferimento', TRASFERIMENTO, 'lo hai detto tu');
+    if (scelta && CAT_ENTRATE.includes(scelta) && !(prima && scelta === 'Stipendio')) return esci('entrata', scelta, 'lo hai detto tu');
+    if (prima && m.intesa) return esci('trasferimento', DA_INTESA, 'bonifico dal tuo conto Intesa');
+    if (mio) return esci('trasferimento', TRASFERIMENTO, 'bonifico a tuo nome');
+    if (paypal) return esci('trasferimento', TRASFERIMENTO, 'soldi che arrivano da PayPal');
+    if (prima && daIntesa && daIntesa.has(k)) return esci('trasferimento', DA_INTESA, 'bonifico che si ripete ogni mese prima di novembre 2026', true);
+    return esci('entrata', 'Entrate varie', 'bonifico che non riconosco', true);
+  }
+  if (g === 'bonifico-out') {
+    if (scelta === TRASFERIMENTO) return esci('trasferimento', TRASFERIMENTO, 'lo hai detto tu');
+    if (scelta) return esci('spesa', scelta, 'lo hai detto tu');
+    if (mioNome && nomeNormale(m.chi) === nomeNormale(mioNome)) return esci('trasferimento', TRASFERIMENTO, 'bonifico a tuo nome');
+    if (paypal) return esci('trasferimento', TRASFERIMENTO, 'soldi mandati a PayPal');
+    return esci('spesa', 'Bonifici inviati', 'bonifico inviato: non so a cosa serve', true);
+  }
+  // carta
+  if (scelta === TRASFERIMENTO) return esci('trasferimento', TRASFERIMENTO, 'lo hai detto tu');
+  if (m.importo > 0) return esci('entrata', 'Rimborsi', 'soldi tornati sulla carta');
+  if (scelta) return esci('spesa', scelta, 'lo hai detto tu');
+  if (m.mcc === '4829') return esci('trasferimento', TRASFERIMENTO, 'invio di denaro (PayPal o simili)');
+  const perMcc = categoriaMcc(m.mcc);
+  if (perMcc) return esci('spesa', perMcc, 'è il tipo di negozio scritto da Trade Republic');
+  for (const [cat, rx] of RX_PAROLE) { const t = cat !== 'Contanti' && m.descr.match(rx); if (t) return esci('spesa', cat, `il nome contiene «${t[2].toLowerCase()}»`); }
+  return esci('spesa', DA_CONTROLLARE, 'nome che non conosco', true);
+}
+
+// Il proprio nome: quello scelto in Dati ('' = nessuno), altrimenti quello che si riconosce da solo.
+export const nomeTitolare = stato => { const s = (stato.impostazioni || {}).mioNome; return s != null ? s : indovinaNome(stato.movimenti) || ''; };
+
+// Riepilogo in chiaro di un estratto CSV (movimenti già classificati).
+export function riepilogoEstratto(movs, stato) {
+  const daIntesa = bonificiRicorrenti(movs), mio = nomeTitolare({ impostazioni: stato.impostazioni, movimenti: [...stato.movimenti, ...movs] });
+  const l = movs.map(m => classifica({ ...m }, stato.regole, stato.regoleEntrate, daIntesa, mio));
+  const cent = n => Math.round(n * 100);
+  const tot = f => l.reduce((s, m) => s + (f(m) ? cent(m.importo) : 0), 0) / 100;
+  const carta = new Map(), tipi = new Map();
+  for (const m of l) {
+    if (m.genere === 'carta' && m.gruppo !== 'trasferimento') carta.set(mese(m.data), (carta.get(mese(m.data)) || 0) - cent(m.importo));
+    const t = tipi.get(m.genere) || { n: 0, c: 0 }; t.n++; t.c += cent(m.importo); tipi.set(m.genere, t);
+  }
+  const date = l.map(m => m.data).sort();
+  return {
+    da: date[0], a: date[date.length - 1],
+    carta: [...carta].sort().map(([k, c]) => [k, c / 100]),
+    tipi: [...tipi].map(([g, t]) => [g, t.n, t.c / 100]),
+    entrate: tot(m => m.gruppo === 'entrata'),
+    spostati: tot(m => m.gruppo === 'trasferimento' && m.importo > 0),
+    investito: -tot(m => m.gruppo === 'investimento' && m.importo < 0),
+    rientrato: tot(m => m.gruppo === 'investimento' && m.importo > 0),
+    prelievi: -tot(m => m.gruppo === 'prelievo')
+  };
 }
 
 // Prima di novembre 2026: i bonifici in entrata che si ripetono (almeno 2 mesi, almeno 200 €) vengono da Intesa.
@@ -316,12 +389,13 @@ export function perMese(movs) {
   const mesi = new Map();
   for (const m of movs) {
     const k = mese(m.data);
-    if (!mesi.has(k)) mesi.set(k, { mese: k, daIntesa: 0, entrate: 0, stipendio: 0, spese: 0, investito: 0, cat: {} });
+    if (!mesi.has(k)) mesi.set(k, { mese: k, daIntesa: 0, prelievi: 0, entrate: 0, stipendio: 0, spese: 0, investito: 0, cat: {} });
     const r = mesi.get(k);
     if (m.gruppo === 'spesa') { r.spese += -m.importo; r.cat[m.cat] = (r.cat[m.cat] || 0) - m.importo; }
     else if (m.gruppo === 'entrata') { r.entrate += m.importo; if (m.cat === 'Stipendio') r.stipendio += m.importo; }
     else if (m.gruppo === 'investimento') r.investito += -m.importo;
-    else if (m.gruppo === 'trasferimento') r.daIntesa += m.importo;
+    else if (m.cat === DA_INTESA) r.daIntesa += m.importo;
+    else if (m.gruppo === 'prelievo') r.prelievi += -m.importo;
   }
   return [...mesi.values()].sort((a, b) => a.mese < b.mese ? -1 : 1);
 }
@@ -330,7 +404,8 @@ export function perMese(movs) {
 export function analizza(stato, oggi = oggiISO()) {
   const movs = stato.movimenti;
   const daIntesa = bonificiRicorrenti(movs);
-  for (const m of movs) classifica(m, stato.regole, stato.regoleEntrate, daIntesa);
+  const mio = nomeTitolare(stato);
+  for (const m of movs) classifica(m, stato.regole, stato.regoleEntrate, daIntesa, mio);
   const stip = trovaStipendio(movs, stato.impostazioni);
   if (stip && stip.trovato) for (const m of movs) if (m.gruppo === 'entrata' && chiaveEsercente(m.descr) === stip.chiave && Math.abs(m.importo - stip.importo) <= stip.importo * 0.3 && m.data >= INIZIO_STIPENDIO && !m.catManuale && !(stato.regoleEntrate || {})[stip.chiave]) { m.cat = 'Stipendio'; m.incerto = false; m.perche = 'si ripete ogni mese: è lo stipendio'; }
   movs.sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : (a.ord || 0) - (b.ord || 0));

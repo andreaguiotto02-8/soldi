@@ -6,10 +6,11 @@ import * as M from './motore.js';
 import { controllaCifre } from './controllo.js';
 import { leggiFile, SOGLIA_IMPORTO, COME_DIVIDERE } from './lettori.js';
 import { estrattoFinto } from './finti.js';
+import { NOMI_GENERE } from './trcsv.js';
 import { linee, colonne, attivaGrafici } from './grafici.js';
 import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from './consigli.js';
 
-export const VERSIONE = '1.6.0';
+export const VERSIONE = '1.7.0';
 const LETTORE = 3; // versione del lettore: i movimenti letti da versioni precedenti vengono sostituiti quando si ricarica lo stesso periodo
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
@@ -92,17 +93,19 @@ function benvenuto() {
   return scheda('Benvenuto', `
     <p>Leggo il tuo <b>estratto conto di Trade Republic</b> e ti dico quanto puoi spendere oggi, dove vanno i soldi e quali sono le spese strane.</p>
     <p class="privacy">I dati restano solo su questo telefono.</p>
-    <label class="btn pri grande">Carica l'estratto conto (PDF o CSV)<input type="file" accept=".pdf,.csv,.txt,application/pdf,text/csv" multiple data-carica hidden></label>
+    <label class="btn pri grande">Carica il file (meglio il CSV)<input type="file" accept=".pdf,.csv,.txt,application/pdf,text/csv" multiple data-carica hidden></label>
     <button class="btn" data-az="finti">Prova con dati finti</button>
     ${comeScaricare()}`);
 }
 function comeScaricare() {
-  return `<details class="aiuto"><summary>Come scarico l'estratto conto da Trade Republic?</summary>
-    <ol><li>Apri l'app Trade Republic e tocca il tuo <b>profilo</b> (in alto a destra).</li>
-    <li>Cerca la voce dei <b>documenti</b> o dell'<b>attività del conto</b> e apri l'<b>Estratto conto</b> (se puoi, scegli il periodo dell'ultimo anno: così l'app trova subito spese fisse e abitudini).</li>
-    <li>Salvalo sul telefono (Condividi → Salva su File) e qui premi <b>Carica</b>. Puoi caricare anche più file insieme, uno per mese.</li>
-    <li>Se trovi «Esporta transazioni» (file CSV) va bene anche quello.</li></ol>
-    <p>Caricare lo stesso mese due volte non crea doppioni.</p></details>`;
+  return `<details class="aiuto"><summary>Come scarico il file CSV da Trade Republic? (consigliato)</summary>
+    <ol><li>Apri l'app Trade Republic sul telefono e tocca il tuo <b>profilo</b>.</li>
+    <li>Apri <b>Estratti conto</b> e poi <b>Esportazione operazioni</b> (o «Esportazione transazioni»).</li>
+    <li>Scegli tutte le operazioni, oppure un periodo, e crea il file.</li>
+    <li>Salvalo sul telefono e qui premi <b>Scegli il file</b>. Va bene anche <b>Condividi → Soldi</b>.</li></ol>
+    <p>I nomi delle voci possono cambiare un po' con gli aggiornamenti di Trade Republic. Ricaricare lo stesso file, o uno che si sovrappone, non crea doppioni.</p></details>
+    <details class="aiuto"><summary>Non trovo il CSV: posso usare il PDF?</summary>
+    <p>Sì, è la seconda scelta: apri l'<b>Estratto conto</b> in PDF e salvalo o condividilo con Soldi. Il CSV è più preciso perché le cifre sono già separate.</p></details>`;
 }
 
 // ---------- OGGI ----------
@@ -179,9 +182,9 @@ function ultimi() {
 function listaMov(l, conCategoria) {
   return `<ul class="movimenti">${l.map(m => `<li>
     <div><b>${esc(M.nomeBello(m.descr))}</b><small>${dataBreve(m.data)} · ${conCategoria && m.gruppo === 'spesa'
-      ? `<select data-cat="${esc(m.id)}" aria-label="Categoria">${(m.cat === M.DA_CONTROLLARE ? [M.DA_CONTROLLARE, ...M.CATEGORIE] : M.CATEGORIE).map(c => `<option ${c === m.cat ? 'selected' : ''}>${c}</option>`).join('')}</select>`
+      ? `<select data-cat="${esc(m.id)}" aria-label="Categoria">${[...(m.cat === M.DA_CONTROLLARE ? [M.DA_CONTROLLARE] : []), ...M.CATEGORIE, M.TRASFERIMENTO].map(c => `<option ${c === m.cat ? 'selected' : ''}>${c}</option>`).join('')}</select>`
       : esc(m.cat)}${m.fonte === 'manuale' ? ' · scritta da te <button class="mini" data-az="togli" data-id="' + esc(m.id) + '">togli</button>' : ''}</small></div>
-    <span class="${m.importo > 0 && m.gruppo !== 'trasferimento' ? 'verde' : ''}">${m.importo > 0 ? '+' : ''}${euro(m.importo)}</span></li>`).join('')}</ul>`;
+    <span class="${m.importo > 0 && m.gruppo === 'entrata' ? 'verde' : ''}">${m.importo > 0 ? '+' : ''}${euro(m.importo)}</span></li>`).join('')}</ul>`;
 }
 
 // ---------- DOMANDE ----------
@@ -197,8 +200,8 @@ function pDomande() {
   let carta;
   if (!d) carta = scheda('Domande', `<p class="esito-ok">Nessuna domanda in attesa.</p>${annulla}`);
   else {
-    const scelte = d.verso === 'spesa' ? M.CATEGORIE
-      : [...(d.puoIntesa ? [M.DA_INTESA] : []), ...(d.puoStipendio ? ['Stipendio'] : []), 'Entrate varie', 'Rimborsi', 'Interessi e dividendi'];
+    const scelte = d.verso === 'spesa' ? [...M.CATEGORIE, M.TRASFERIMENTO]
+      : [...(d.puoIntesa ? [M.DA_INTESA] : []), M.TRASFERIMENTO, ...(d.puoStipendio ? ['Stipendio'] : []), 'Entrate varie', 'Rimborsi', 'Interessi e dividendi'];
     carta = scheda('Domande', `
       <p class="piccolo">${A.domande.length === 1 ? 'Ne resta 1' : 'Ne restano ' + A.domande.length}, prima le cifre più grosse.</p>
       <p class="domanda-nome">${esc(d.nome)}</p>
@@ -217,6 +220,7 @@ function comeDecido() {
     <p>Guardo il <b>nome del negozio</b> (o la descrizione) e il tipo di operazione scritti nell'estratto. Vale la prima regola che si applica:</p>
     <ol class="punti">
       <li><b>Soldi tra i tuoi conti:</b> prima di novembre 2026, un bonifico in entrata con scritto «Intesa» o «Sanpaolo» è un «${M.DA_INTESA}». Non è un'entrata di lavoro.</li>
+      <li><b>File CSV:</b> il tipo di operazione è scritto da Trade Republic; per la carta uso il tipo di negozio (supermercato, carburante, bar…). I prelievi non sono spese. I bonifici a tuo nome e PayPal sono «Trasferimento».</li>
       <li><b>Investimenti:</b> acquisti, vendite e piani di accumulo (c'è il codice del titolo o parole come «piano di accumulo»).</li>
       <li><b>Entrate:</b> prima conta quello che hai risposto tu; poi interessi e dividendi; poi rimborsi sulla carta. Un bonifico di almeno 200 € che si ripete in 2 mesi prima di novembre 2026 lo considero da Intesa (e te lo chiedo).</li>
       <li><b>Stipendio:</b> solo da novembre 2026, quando un'entrata simile di almeno 400 € si ripete in 2 mesi.</li>
@@ -268,10 +272,28 @@ function riquadroControllo(nome, c) {
     ${c.righe.length ? `<ul class="movimenti dubbi">${c.righe.map(r => `<li><div><b>${esc(r.descr)}</b><small>${gmA(r.data)} · ${esc(r.motivo)}</small></div><span>${euroSegno(r.importo)}</span></li>`).join('')}</ul>${c.nRighe > c.righe.length ? `<p class="nota">…e altre ${c.nRighe - c.righe.length}.</p>` : ''}` : ''}</div>`;
 }
 
+// ---------- riepilogo di un estratto CSV ----------
+function bloccoRiepilogo(r, righe) {
+  if (!r) return '';
+  return `<p>Periodo: <b>${gmA(r.da)} – ${gmA(r.a)}</b>${righe ? ` · righe nel file: <b>${righe}</b>` : ''}</p>
+    ${riga('Totale entrate', euro(r.entrate))}${riga('Totale investito', euro(r.investito))}
+    ${r.rientrato ? riga('Rientrato da vendite', euro(r.rientrato)) : ''}${r.spostati ? riga('Soldi tuoi arrivati da altri conti (non sono entrate)', euro(r.spostati)) : ''}${r.prelievi ? riga('Prelievi in contanti (non sono spese)', euro(r.prelievi)) : ''}
+    <table class="per-anno"><tr><th>Mese</th><th>Spese con carta</th></tr>${r.carta.map(([k, v]) => `<tr><td>${nomeMese(k)}</td><td>${euro(v)}</td></tr>`).join('')}</table>
+    <details class="aiuto"><summary>Somme per tipo di operazione</summary><table class="per-anno"><tr><th>Tipo</th><th>Righe</th><th>Somma</th></tr>${r.tipi.map(([g, n, v]) => `<tr><td>${NOMI_GENERE[g]}</td><td>${n}</td><td>${euro(v)}</td></tr>`).join('')}</table></details>`;
+}
+// quale dei nomi nei bonifici sono io (resta solo sul telefono)
+function sceltaNome() {
+  const n = new Map();
+  for (const m of stato.movimenti) if (m.chi && !/paypal/i.test(m.chi)) n.set(m.chi, (n.get(m.chi) || 0) + 1);
+  const mio = M.nomeTitolare(stato);
+  const nomi = [...n].sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x[0]);
+  return `<div class="scelte">${nomi.map(x => bt('mio-nome', esc(x), `data-nome="${esc(x)}"`, x === mio ? 'btn pri' : 'btn')).join('')}${bt('mio-nome', 'Nessuno di questi', 'data-nome=""')}</div>`;
+}
+
 // ---------- SPESE ----------
 function pSpese() {
   if (!stato.movimenti.length) return benvenuto();
-  const mesi = A.mesi.filter(r => r.spese > 0 || r.entrate > 0 || r.daIntesa > 0);
+  const mesi = A.mesi.filter(r => r.spese > 0 || r.entrate > 0 || r.daIntesa > 0 || r.prelievi > 0);
   if (!mesi.length) return scheda('Spese', '<p>Nessuna spesa trovata.</p>');
   const k = meseScelto && mesi.some(r => r.mese === meseScelto) ? meseScelto : mesi[mesi.length - 1].mese;
   const r = mesi.find(x => x.mese === k);
@@ -295,7 +317,7 @@ function pSpese() {
   return scheda('Spese', `
       <label class="scegli-mese">Mese <select data-az-change="mese">${mesi.map(x => `<option value="${x.mese}" ${x.mese === k ? 'selected' : ''}>${nomeMese(x.mese)}</option>`).join('')}</select></label>
       <p class="numerone">${euro(r.spese, true)}<small> spesi</small></p>
-      <p class="piccolo">${mediaTot ? `Di solito ${euro(mediaTot, true)} al mese. ` : ''}${k < M.mese(M.INIZIO_STIPENDIO) ? `Da Intesa ${euro(r.daIntesa, true)} (non è un\'entrata)` : `Entrate ${euro(r.entrate, true)}`}${r.investito ? ` · investiti ${euro(r.investito, true)}` : ''}</p>
+      <p class="piccolo">${mediaTot ? `Di solito ${euro(mediaTot, true)} al mese. ` : ''}${k < M.mese(M.INIZIO_STIPENDIO) ? `Da Intesa ${euro(r.daIntesa, true)} (non è un\'entrata)` : `Entrate ${euro(r.entrate, true)}`}${r.investito ? ` · investiti ${euro(r.investito, true)}` : ''}${r.prelievi ? ` · prelevati in contanti ${euro(r.prelievi, true)} (non contati nelle spese)` : ''}</p>
       <div class="categorie">${barre}</div>
       <p class="nota">Tocca una categoria per vedere solo quelle spese.</p>`) +
     periodi() +
@@ -450,12 +472,13 @@ function pDati() {
   const imp = stato.impostazioni;
   const files = stato.file.length ? `<ul class="movimenti">${stato.file.map(f => `<li><div><b>${esc(f.nome)}</b><small>dal ${dataBreve(f.da)} al ${dataLunga(f.a)} · caricato il ${dataBreve(f.il.slice(0, 10))}</small></div><span>${f.n} mov.${f.cid ? ` <button class="btn piccolo" data-az="togli-file" data-cid="${esc(f.cid)}">Togli</button>` : ""}</span></li>`).join('')}</ul>` : '<p>Nessun file caricato.</p>';
   const carica = scheda('Carica l\'estratto conto', `
-      <label class="btn pri grande">Scegli il file (PDF o CSV)<input type="file" accept=".pdf,.csv,.txt,application/pdf,text/csv" multiple data-carica hidden></label>
+      <label class="btn pri grande">Scegli il file (meglio il CSV, va bene anche il PDF)<input type="file" accept=".pdf,.csv,.txt,application/pdf,text/csv" multiple data-carica hidden></label>
       <p class="nota">Una volta al mese. Il file resta su questo telefono.</p>
       ${comeScaricare()}
       ${stato.demo ? '<button class="btn" data-az="togli-finti">Togli i dati finti</button>' : (stato.file.length || stato.movimenti.length ? '' : `<button class="btn" data-az="finti">Prova con dati finti</button>`)}`);
   return carica +
-    voce('file', 'File caricati', files) +
+    voce('file', 'File caricati', files + stato.file.filter(f => f.riepilogo).map(f => `<h3>${esc(f.nome)}</h3>${bloccoRiepilogo(f.riepilogo, f.righe)}`).join('')) +
+    (stato.movimenti.some(m => m.chi) ? voce('nome', 'I tuoi bonifici', `<p>${M.nomeTitolare(stato) ? `I bonifici da e verso <b>${esc(M.nomeTitolare(stato))}</b> sono soldi tuoi spostati («Trasferimento»).` : 'Dimmi quale nome è il tuo: i bonifici da e verso quel nome non conteranno come entrate o spese.'}</p>${sceltaNome()}`) : '') +
     (stato.file.some(f => f.controllo) ? voce('controllo', 'Controllo cifre', stato.file.filter(f => f.controllo).map(f => riquadroControllo(f.nome, f.controllo)).join('')) : '') +
     voce('stipendio', 'Stipendio', A.stip && A.stip.trovato
       ? `<p>Trovato da solo: <b>${esc(A.stip.nome)}</b>, circa ${euro(A.stip.importo)} verso il giorno ${A.stip.giorno} di ogni mese (${A.stip.volte} volte).</p>`
@@ -570,7 +593,8 @@ async function importa(files) {
       const buoni = movs.filter(m => !m.dubbio && m.importo != null);
       const controllo = controllaCifre(movs, info, giaSalvati);
       giaSalvati.push(...buoni);
-      risultati.push({ nome: f.name || 'file', buoni, dubbi, info, controllo });
+      const riepilogo = info.trcsv && buoni.length ? M.riepilogoEstratto(buoni, stato) : null;
+      risultati.push({ nome: f.name || 'file', buoni, dubbi, info, controllo, riepilogo });
     } catch (e) { errori.push({ nome: f.name || 'file', msg: messaggioErrore(e), codice: e && e.codice }); }
     await new Promise(r => setTimeout(r, 0));
   }
@@ -607,9 +631,9 @@ function schermataSospeso() {
   const sicure = risultati.reduce((n, r) => n + r.buoni.length, 0);
   const dubbi = risultati.flatMap(r => r.dubbi);
   conferma(`
-    <h2>I conti non tornano: non ho ancora salvato niente</h2>
+    <h2>${risultati.every(r => r.info.trcsv) ? 'Qualcosa non mi convince' : 'I conti non tornano'}: non ho ancora salvato niente</h2>
     <p class="grande-riga">Ho letto <b>${sicure + dubbi.filter(d => d.importo != null).length} movimenti</b>, ma <b>${dubbi.length} ${dubbi.length === 1 ? 'riga non mi convince' : 'righe non mi convincono'}</b>. Preferisco dirtelo invece di salvare cifre che potrebbero essere sbagliate.</p>
-    ${risultati.map(r => bloccoConti(r)).join('')}
+    ${risultati.map(r => bloccoConti(r) + bloccoRiepilogo(r.riepilogo, r.info.nRighe)).join('')}
     ${risultati.map(r => riquadroControllo(risultati.length > 1 ? r.nome : '', r.controllo)).join('')}
     <div class="esito-dubbio"><b>Cosa non ho letto bene</b><ul class="punti">${nonLetto(risultati, errori).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>
     ${dubbi.length ? `<h3>Le righe sospette</h3>${elencoDubbi(dubbi)}` : ''}
@@ -627,13 +651,20 @@ function salvaRisultati(risultati, errori, prima) {
   if (stato.demo) { const s = vuotoConRisposte(stato); Object.assign(stato, { movimenti: [], file: [], regole: s.regole, regoleEntrate: s.regoleEntrate, demo: false }); delete stato.regolePrima; }
   const idsPrima = new Set(stato.movimenti.map(m => m.id));
   // movimenti letti da una versione precedente del lettore nello stesso periodo: si rileggono (altrimenti restano doppioni o cifre sbagliate)
-  let sostituiti = 0;
+  let sostituiti = 0, giaNelCsv = 0;
+  // il CSV è più preciso: lo salvo per primo, e nei suoi giorni PDF e CSV non si sommano
+  risultati.sort((a, b) => !!b.info.trcsv - !!a.info.trcsv);
+  const coperti = stato.file.filter(f => f.riepilogo).map(f => [f.da, f.a]);
+  for (const r of risultati) {
+    if (r.info.trcsv) coperti.push([r.info.periodo.da, r.info.periodo.a]);
+    else { const n = r.buoni.length; r.buoni = r.buoni.filter(m => !coperti.some(([x, y]) => m.data >= x && m.data <= y)); giaNelCsv += n - r.buoni.length; }
+  }
   for (const r of risultati) {
     if (!r.buoni.length) continue;
     const date = r.buoni.map(m => m.data).sort();
     r.da = date[0]; r.a = date[date.length - 1];
     const n0 = stato.movimenti.length;
-    stato.movimenti = stato.movimenti.filter(m => !((m.fonte === 'pdf' || m.fonte === 'csv') && (m.lv || 0) < LETTORE && m.data >= r.da && m.data <= r.a));
+    stato.movimenti = stato.movimenti.filter(m => !((m.fonte === 'pdf' || m.fonte === 'csv') && ((m.lv || 0) < LETTORE || (r.info.trcsv && !m.genere)) && m.data >= r.da && m.data <= r.a));
     sostituiti += n0 - stato.movimenti.length;
     // le spese segnate a mano nei giorni coperti dal file ora sono nel file: si tolgono
     stato.movimenti = stato.movimenti.filter(m => !(m.fonte === 'manuale' && m.data >= r.da && m.data <= r.a));
@@ -650,7 +681,7 @@ function salvaRisultati(risultati, errori, prima) {
       const { dubbio, pagina, ...pulito } = m; // si tiene solo ciò che serve
       stato.movimenti.push({ ...pulito, ord: ordBase + m.ord, lv: LETTORE, cid });
     }
-    if (r.buoni.length) stato.file.push({ nome: r.nome, da: r.da, a: r.a, n: r.buoni.length, il: new Date().toISOString(), cid, controllo: r.controllo });
+    if (r.buoni.length) stato.file.push({ nome: r.nome, da: r.da, a: r.a, n: r.buoni.length, il: new Date().toISOString(), cid, controllo: r.controllo, riepilogo: r.riepilogo, righe: r.info.nRighe });
   }
   if (!salva()) {
     // memoria del telefono piena: si torna indietro, senza lasciare mezzi dati
@@ -660,6 +691,10 @@ function salvaRisultati(risultati, errori, prima) {
     return;
   }
   location.hash = '#oggi'; disegna();
+  if (!risultati.some(r => r.buoni.length)) {
+    conferma(`<h2>Niente di nuovo</h2><p>Questi giorni sono già coperti dal file CSV, che è più preciso: non ho aggiunto niente.</p><button class="btn pri grande" data-az="chiudi-conferma">Ok, ho capito</button>`);
+    return;
+  }
 
   // ---- schermata «Estratto letto» ----
   const tutti = risultati.flatMap(r => r.buoni);
@@ -670,25 +705,29 @@ function salvaRisultati(risultati, errori, prima) {
   const ultimoR = risultati.filter(r => r.buoni.length).pop();
   const saldoBuono = [...ultimoR.buoni].reverse().find(m => m.saldo != null);
   const saldoTesto = saldoBuono ? euro(saldoBuono.saldo) : 'non indicato nel file';
-  const verificati = risultati.every(r => r.info.verificato) && !dubbi.length;
+  const soloCsv = risultati.every(r => r.info.trcsv);
+  const verificati = (soloCsv ? risultati.every(r => r.controllo.stato === 'ok') : risultati.every(r => r.info.verificato)) && !dubbi.length;
   const primi = tutti.slice(0, 8);
   const mancante = nonLetto(risultati, errori);
   conferma(`
     <h2>${verificati ? "Estratto letto" : "Estratto letto, con qualche dubbio"}</h2>
-    <p class="grande-riga"><b>${tutti.length} movimenti</b>, <b>${nuovi} nuovi</b>, dal <b>${gmA(da)}</b> al <b>${gmA(a)}</b>, saldo <b>${saldoTesto}</b></p>
+    <p class="grande-riga"><b>${tutti.length} movimenti</b>, <b>${nuovi} nuovi</b>, dal <b>${gmA(da)}</b> al <b>${gmA(a)}</b>${soloCsv ? '' : `, saldo <b>${saldoTesto}</b>`}</p>
     <p class="nota">${risultati.filter(r => r.buoni.length).map(r => esc(r.nome)).join(', ')} — il file non è stato salvato né mandato da nessuna parte.</p>
-    ${verificati ? `<p class="esito-ok">Controllo fatto: ogni importo torna con il saldo scritto nell'estratto.</p>` : ''}
+    ${verificati ? `<p class="esito-ok">${soloCsv ? 'Controllo fatto: date, doppioni, importi e tipi sono a posto.' : 'Controllo fatto: ogni importo torna con il saldo scritto nell\'estratto.'}</p>` : ''}
     ${risultati.map(r => r.buoni.length ? bloccoConti(r) : '').join('')}
     ${risultati.map(r => r.buoni.length ? riquadroControllo(risultati.length > 1 ? r.nome : '', r.controllo) : '').join('')}
-    ${!verificati && !dubbi.length && !avvisi.length ? `<p class="nota">Non ho potuto controllare tutti gli importi con i saldi del file: dai un'occhiata ai totali qui sotto.</p>` : ''}
-    <h3>Anno per anno</h3>
-    ${tabellaAnni(tutti)}
+    ${!soloCsv && !verificati && !dubbi.length && !avvisi.length ? `<p class="nota">Non ho potuto controllare tutti gli importi con i saldi del file: dai un'occhiata ai totali qui sotto.</p>` : ''}
+    ${risultati.map(r => r.buoni.length ? bloccoRiepilogo(r.riepilogo, r.info.nRighe) : '').join('')}
+    ${soloCsv && stato.impostazioni.mioNome == null && !M.nomeTitolare(stato) && tutti.some(m => m.chi) ? `<div class="esito-dubbio"><b>Quale di questi nomi sei tu?</b> I bonifici da e verso il tuo nome non contano come entrate o spese.${sceltaNome()}</div>` : ''}
+    ${giaNelCsv ? `<p class="nota">${giaNelCsv} righe del PDF non aggiunte: quei giorni sono già nel file CSV.</p>` : ''}
+    ${soloCsv ? '' : `<h3>Anno per anno</h3>
+    ${tabellaAnni(tutti)}`}
     ${notaIntesa(cid)}
     ${A.domande.length ? `<p><a class="btn" href="#domande" data-az="chiudi-conferma">${A.domande.length === 1 ? 'Ho 1 domanda' : 'Ho ' + A.domande.length + ' domande'} sulle categorie</a></p>` : ''}
     <h3>Cosa non ho letto</h3>
     ${mancante.length ? `<div class="esito-dubbio"><ul class="punti">${mancante.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '<p class="esito-ok">Niente: ho letto tutte le righe e non ci sono avvisi.</p>'}
     ${avvisi.map(t => `<p class="esito-dubbio">${esc(t)}</p>`).join('')}
-    ${sostituiti ? `<p class="nota">Ho rimesso a posto ${sostituiti} movimenti dello stesso periodo che erano stati letti da una versione precedente dell'app.</p>` : ''}
+    ${sostituiti ? `<p class="nota">Ho rimesso a posto ${sostituiti} movimenti dello stesso periodo che erano stati letti prima in modo meno preciso.</p>` : ''}
     ${dubbi.length ? `<div class="esito-dubbio"><b>Non sono sicuro di ${dubbi.length === 1 ? 'questa riga' : 'queste ' + dubbi.length + ' righe'}</b>: le ho lasciate fuori, così i totali non sono falsati. Se servono, scrivile a mano da «Oggi».${elencoDubbi(dubbi)}</div>` : ''}
     <h3>Primi movimenti letti</h3>
     <ul class="movimenti">${primi.map(m => `<li><div><b>${esc(M.nomeBello(m.descr) || m.tipo || 'Movimento')}</b><small>${gm(m.data)}${m.tipo ? ' · ' + esc(m.tipo) : ''}</small></div><span class="${m.importo < 0 ? 'neg' : 'pos'}">${euroSegno(m.importo)}</span></li>`).join('')}</ul>
@@ -699,7 +738,7 @@ function salvaRisultati(risultati, errori, prima) {
     </div>`);
 }
 function notaIntesa(cid) {
-  const l = stato.movimenti.filter(m => m.cid === cid && m.gruppo === 'trasferimento');
+  const l = stato.movimenti.filter(m => m.cid === cid && !m.genere && m.cat === M.DA_INTESA);
   return l.length ? `<p class="privacy">Nelle entrate qui sopra ci sono <b>${preciso(l.reduce((s, m) => s + m.importo, 0))}</b> di bonifici da Intesa (${l.length}): sono soldi tuoi spostati, <b>non stipendio</b>, e non contano nei calcoli.</p>` : '';
 }
 function messaggioErrore(e) {
@@ -737,6 +776,7 @@ document.addEventListener('click', e => {
   else if (az === 'annulla-caricamento') annullaCaricamento();
   else if (az === 'togli-file') { if (confirm('Tolgo da Soldi i movimenti di questo file? (Il file originale non viene toccato.)')) { const c = b.dataset.cid; stato.movimenti = stato.movimenti.filter(m => m.cid !== c); stato.file = stato.file.filter(f => f.cid !== c); salva(); disegna(); avviso('Movimenti di quel file tolti.'); } }
   else if (az === 'finti') caricaFinti();
+  else if (az === 'mio-nome') { stato.impostazioni.mioNome = b.dataset.nome; salva(); disegna(); chiudiConferma(); avviso(b.dataset.nome ? 'Ok: quei bonifici sono soldi tuoi spostati.' : 'Ok, nessun nome.'); }
   else if (az === 'rispondi') rispondi(b.dataset.id, b.dataset.catR);
   else if (az === 'dopo') { rimandate.delete(b.dataset.id); rimandate.add(b.dataset.id); disegna(); }
   else if (az === 'annulla-risposta') annullaRisposta();

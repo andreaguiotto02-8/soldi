@@ -13,8 +13,9 @@ import { interpreta, categoriePer } from './testo.js';
 import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from './consigli.js';
 import * as I from './impara.js';
 import { leggiPiano, scriviRisposta } from './pac.js';
+import * as BU from './budget.js';
 
-export const VERSIONE = '1.11.0';
+export const VERSIONE = '1.12.0';
 const LETTORE = 3; // versione del lettore: i movimenti letti da versioni precedenti vengono sostituiti quando si ricarica lo stesso periodo
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
@@ -27,7 +28,7 @@ const AVVERTENZA = 'Queste sono informazioni e calcoli fatti sui tuoi dati, non 
 // ---------- stato ----------
 function vuoto() { return { movimenti: [], file: [], regole: {}, regoleEntrate: {}, mieCategorie: [], mieEntrate: [], note: {}, impostazioni: {}, obiettivi: [], valori: {}, saldoManuale: null, demo: false }; }
 // le risposte date da Otto restano anche quando si ricomincia da capo (valgono per sempre per quel nome)
-const vuotoConRisposte = s => { const r = s.regolePrima || s; return Object.assign(vuoto(), { regole: { ...r.regole }, regoleEntrate: { ...r.regoleEntrate }, mieCategorie: [...(s.mieCategorie || [])], mieEntrate: [...(s.mieEntrate || [])], note: { ...(s.note || {}) }, ...(s.impara ? { impara: s.impara } : {}), ...(s.pac ? { pac: s.pac } : {}) }); };
+const vuotoConRisposte = s => { const r = s.regolePrima || s; return Object.assign(vuoto(), { regole: { ...r.regole }, regoleEntrate: { ...r.regoleEntrate }, mieCategorie: [...(s.mieCategorie || [])], mieEntrate: [...(s.mieEntrate || [])], note: { ...(s.note || {}) }, ...(s.budget ? { budget: s.budget } : {}), ...(s.impara ? { impara: s.impara } : {}), ...(s.pac ? { pac: s.pac } : {}) }); };
 const categorieSpesa = () => [...M.CATEGORIE, ...(stato.mieCategorie || [])];
 const notaDi = m => (stato.note || {})[M.versoDi(m) + '|' + M.chiaveEsercente(m.descr)] || '';
 let stato = carica();
@@ -66,10 +67,10 @@ function avvisoVecchi(v) {
 // Un solo elenco di voci: barra in alto sul PC, barra in basso con icone sul telefono (DESIGN.md §11.1).
 const SEZIONI = [
   { id: 'oggi', nome: 'Oggi', icona: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>' },
+  { id: 'budget', nome: 'Budget', icona: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/>' },
   { id: 'spese', nome: 'Spese', icona: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>' },
   { id: 'domande', nome: 'Domande', icona: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/>' },
   { id: 'investimenti', nome: 'Investimenti', icona: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>' },
-  { id: 'obiettivi', nome: 'Obiettivi', icona: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>' },
   { id: 'impara', nome: 'Impara', icona: '<path d="M3 6.5 12 3l9 3.5-9 3.5z"/><path d="M7 9v5c0 1.5 2.2 3 5 3s5-1.5 5-3V9M21 6.5V13"/>' },
   { id: 'dati', nome: 'Dati', icona: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>' }
 ];
@@ -83,10 +84,10 @@ function disegnaMenu(v) {
 
 export function disegna() {
   A = M.analizza(stato);
-  const v = SEZIONI.some(s => s.id === vista()) ? vista() : 'oggi';
-  disegnaMenu(v);
+  const v = vista() === 'obiettivi' || SEZIONI.some(s => s.id === vista()) ? vista() : 'oggi';
+  disegnaMenu(v === 'obiettivi' ? 'budget' : v);
   document.getElementById('banner-finti').hidden = !stato.demo;
-  const pagine = { impara: pImpara, oggi: pOggi, spese: pSpese, domande: pDomande, investimenti: pInvestimenti, obiettivi: pObiettivi, dati: pDati };
+  const pagine = { budget: pBudget, impara: pImpara, oggi: pOggi, spese: pSpese, domande: pDomande, investimenti: pInvestimenti, obiettivi: pObiettivi, dati: pDati };
   main().innerHTML = avvisoVecchi(v) + pagine[v]();
   attivaGrafici(main());
   if (v === 'dati') mostraNovita();
@@ -147,7 +148,7 @@ function pOggi() {
   const elencoAvvisi = avvisi.length
     ? avvisi.map(a => `<div class="avviso ${a.liv}"><b><span class="etich">${etichette[a.liv]}:</span> ${esc(a.titolo)}</b><p>${esc(a.testo)}</p></div>`).join('')
     : '<p>Nessun avviso oggi.</p>';
-  return avvisoDomande() + avvisoLezione() + testa + scheda('Avvisi di oggi', elencoAvvisi) + giornoPerGiorno() + ultimi();
+  return schedaStipendio() + avvisoBudget() + avvisoDomande() + avvisoLezione() + testa + scheda('Avvisi di oggi', elencoAvvisi) + giornoPerGiorno() + ultimi();
 }
 function formSaldo() {
   return `<form data-form="saldo" class="form in-linea"><label>Saldo di oggi (€)<input name="saldo" inputmode="decimal" required placeholder="${A && A.saldo != null ? A.saldo.toFixed(2).replace('.', ',') : '1.234,56'}"></label><button class="btn">Salva</button></form>`;
@@ -252,7 +253,7 @@ function comeDecido() {
       <li><b>File CSV:</b> il tipo di operazione è scritto da Trade Republic; per la carta uso il tipo di negozio (supermercato, carburante, bar…). I prelievi non sono spese. I bonifici a tuo nome e PayPal sono «Trasferimento».</li>
       <li><b>Investimenti:</b> acquisti, vendite e piani di accumulo (c'è il codice del titolo o parole come «piano di accumulo»).</li>
       <li><b>Entrate:</b> prima conta quello che hai risposto tu; poi interessi e dividendi; poi rimborsi sulla carta. Un bonifico di almeno 200 € che si ripete in 2 mesi prima di novembre 2026 lo considero da Intesa (e te lo chiedo).</li>
-      <li><b>Stipendio:</b> solo da novembre 2026, quando un'entrata simile di almeno 400 € si ripete in 2 mesi.</li>
+      <li><b>Stipendio:</b> solo da novembre 2026 e solo il bonifico del tuo datore di lavoro. Se è molto diverso dal solito lo conto come entrata straordinaria.</li>
       <li><b>Spese corrette da te:</b> se hai cambiato la categoria o risposto a una domanda, vale quello.</li>
       <li><b>Tasse e commissioni:</b> quando è scritto (imposta, commissione…).</li>
       <li><b>Parole note nel nome:</b> per esempio «Esselunga» è spesa alimentare, «Netflix» abbonamento, «Trenitalia» trasporti, «farmacia» salute.</li>
@@ -487,6 +488,107 @@ function avvisoLezione() {
   return p.lezione ? scheda('', `<p>Una lezione da 2 minuti: <b>${p.lezione.titolo}</b></p><button class="btn pri" data-az="vai-lezione" data-id="${p.lezione.id}">Leggi</button><button class="btn" data-az="impara-dopo">Non ora</button><button class="mini" data-az="impara-avvisi">non propormele più</button>`) : '';
 }
 
+// ---------- BUDGET ----------
+// Stipendio letto: scritta informativa; si chiede qualcosa solo se il bonifico è strano o non arriva da 40 giorni.
+function schedaStipendio() {
+  const s = A.stip, oggi = A.oggi;
+  let h = '';
+  if (s && s.trovato) h += `<p class="piccolo stip-letto">Stipendio letto: <b>${euro(s.importo)}</b> del ${dataLunga(s.ultimo)}.</p>`;
+  for (const m of (s && s.extra) || []) {
+    if (M.giorniTra(m.data, oggi) > 90) continue;
+    h += scheda('', `<p>Il ${dataLunga(m.data)} è arrivato un bonifico del datore di lavoro di <b>${euro(m.importo)}</b>, diverso dal solito. L'ho contato come <b>entrata straordinaria</b>.</p>${bt('extra-ok', 'Va bene così', `data-id="${esc(m.id)}"`)}${bt('extra-stipendio', 'Era lo stipendio', `data-id="${esc(m.id)}"`)}`, 'evidenza');
+  }
+  const ultimo = s && s.ultimo;
+  if (!stato.demo && (ultimo ? M.giorniTra(ultimo, oggi) > 40 : !s && M.giorniTra(M.INIZIO_STIPENDIO, oggi) > 40))
+    h += `<p class="esito-dubbio">Da più di 40 giorni non vedo lo stipendio${ultimo ? ` (l'ultimo è del ${dataLunga(ultimo)})` : ''}. Se è arrivato, carica l'estratto conto aggiornato.</p>`;
+  return h;
+}
+const STATI = { quasi: 'Sei oltre l\'80%', pieno: 'Budget raggiunto' };
+const statoVoce = r => r.speso > r.budget + 0.005 ? `Oltre di ${euro(r.speso - r.budget)}` : STATI[r.livello] || (r.tipo === 'scelta' ? '' : `Restano ${euro(r.budget - r.speso)}`);
+function avvisoBudget() {
+  const B = BU.calcola(A, stato);
+  const l = B.righe.filter(r => r.livello && r.budget > 0);
+  if (!l.length) return '';
+  return scheda('Budget', l.map(r => `<p class="avv-budget ${r.livello}"><b>${esc(r.nome)}</b>: ${euro(r.speso)} di ${euro(r.budget)} · ${statoVoce(r)}</p>`).join('') + '<a class="link" href="#budget">Vai al budget →</a>');
+}
+const cifra = n => String(Math.round(n * 100) / 100).replace('.', ',');
+const restaTesto = B => B.resta == null ? 'Lo stipendio non è ancora noto.' : B.resta >= 0 ? `Restano <b>${euro(B.resta)}</b> da decidere.` : `<span class="neg">I budget superano lo stipendio di <b>${euro(-B.resta)}</b>.</span>`;
+const barra = r => `<span class="traccia bud ${r.livello}"><span style="width:${Math.min(100, r.quota * 100).toFixed(1)}%"></span></span>`;
+const notaVoce = r => (r.budget > 0 || r.speso > 0 ? statoVoce(r) : '') + (r.scelto && r.tipo !== 'scelta' ? ` · scelto da te (proposta ${euro(r.proposta, true)})` : '');
+function pBudget() {
+  if (!stato.movimenti.length) return benvenuto();
+  const B = BU.calcola(A, stato);
+  const ultimoGiorno = M.piuGiorni(B.fine, -1);
+  const spese = B.righe.filter(r => r.tipo !== 'scelta'), scelte = B.righe.filter(r => r.tipo === 'scelta');
+  const voceRiga = r => `<li data-v="${r.id}">
+    <div class="testa"><b>${esc(r.nome)}</b><small>${r.tipo === 'scelta' ? 'messi' : 'speso'} ${euro(r.speso)}</small></div>
+    <div class="importo">${bt('bud-meno', '−', `data-id="${r.id}" aria-label="Meno 10 euro: ${esc(r.nome)}"`)}
+      <input data-bud="${r.id}" inputmode="decimal" value="${cifra(r.budget)}" aria-label="Budget ${esc(r.nome)}">
+      ${bt('bud-piu', '+', `data-id="${r.id}" aria-label="Più 10 euro: ${esc(r.nome)}"`)}</div>
+    <span class="barra-v">${r.budget > 0 || r.speso > 0 ? barra(r) : ''}</span>
+    <small class="stato ${r.livello}">${notaVoce(r)}</small></li>`;
+  const testa = scheda('Budget del periodo', `
+    <p class="piccolo">Dal <b>${dataLunga(B.da)}</b> al <b>${dataLunga(ultimoGiorno)}</b>${A.stip ? ' (da stipendio a stipendio)' : ' (mese di calendario, finché non arriva lo stipendio)'}.</p>
+    ${B.stipendio != null ? riga(B.stimato ? 'Stipendio (stima: l\'ultimo)' : 'Stipendio del periodo', euro(B.stipendio)) : ''}
+    <p class="piccolo">Puoi ancora spendere oggi circa</p>
+    <p class="numerone">${euro(B.oggiResta, true)}</p>
+    <p class="nota">Spese di tutti i giorni (senza casa e abbonamenti): ${euro(B.spesoG)} su ${euro(B.budgetG)}, ${B.rimasti} ${B.rimasti === 1 ? 'giorno' : 'giorni'} alla fine.${A.fineDati && A.fineDati < A.oggi ? ` Conto i movimenti fino al ${dataBreve(A.fineDati)} e le spese segnate a mano.` : ''}</p>`, 'evidenza');
+  const settimane = scheda('Settimana per settimana', `
+    <p class="piccolo">Il budget di tutti i giorni diviso sul periodo, per non finire tirato.</p>
+    <table class="per-anno"><tr><th>Settimana</th><th>Budget</th><th>Speso</th></tr>${B.settimane.map(s => `<tr class="${s.adesso ? 'adesso' : ''}"><td>${dataBreve(s.da)} – ${dataBreve(s.a)}${s.adesso ? ' · ora' : ''}</td><td>${euro(s.budget, true)}</td><td class="${s.speso > s.budget + 0.5 ? 'arancio' : ''}">${s.da > A.oggi ? '—' : euro(s.speso, true)}</td></tr>`).join('')}</table>`);
+  const modi = scheda('Proposta', `
+    <div class="scelte modi">${BU.MODI.map(m => bt('bud-modo', m.nome, `data-id="${m.id}" aria-pressed="${m.id === B.modo}"`, m.id === B.modo ? 'btn pri' : 'btn')).join('')}</div>
+    <p class="nota">${BU.MODI.find(m => m.id === B.modo).testo} ${B.periodi.length ? `Media di ${B.periodi.length === 1 ? '1 periodo' : B.periodi.length + ' periodi'}.` : 'Non ho ancora un periodo intero: la media è una stima.'}</p>
+    ${B.righe.some(r => r.scelto) ? bt('bud-proposta', 'Togli le mie cifre e torna alla proposta') : ''}`);
+  const elenco = scheda('Le tue voci', `<ul class="budget">${spese.map(voceRiga).join('')}</ul>
+    <h3>Da parte: scegli tu</h3>
+    <p class="piccolo" id="bud-dopo">${B.stipendio != null ? `Dopo i budget di spesa restano ${euro(B.stipendio - B.totSpese)}.` : ''}</p>
+    <ul class="budget">${scelte.map(voceRiga).join('')}</ul>
+    <div class="totali">${riga('Totale budget', `<span id="bud-totale">${euro(B.totale)}</span>`, 'totale')}<p id="bud-resta">${restaTesto(B)}</p></div>
+    <p class="nota">Tocca − o + (10 €) oppure scrivi la cifra.</p>`);
+  const medieScheda = voce('bud-medie', 'Quanto spendi di solito', B.periodi.length ? `<table class="per-anno"><tr><th>Voce</th><th>Media</th><th>Più basso</th><th>Più alto</th></tr>${B.righe.filter(r => r.media > 0).map(r => `<tr><td>${esc(r.nome)}</td><td>${euro(r.media, true)}</td><td>${euro(r.basso.val, true)}<small>${esc(r.basso.nome)}</small></td><td>${euro(r.alto.val, true)}<small>${esc(r.alto.nome)}</small></td></tr>`).join('')}</table>` : '<p>Serve almeno un periodo intero di movimenti.</p>');
+  const rv = (stato.budget || {}).revolut;
+  const revolut = voce('bud-revolut', 'Saldo del conto Revolut', `<p class="piccolo">Revolut non è nel file di Trade Republic: il saldo lo scrivi tu.${rv ? ` Scritto il ${dataLunga(rv.il)}: <b>${euro(rv.saldo)}</b>.` : ''}</p>
+    <form data-form="revolut" class="form in-linea"><label>Saldo di oggi (€)<input name="saldo" inputmode="decimal" value="${rv ? cifra(rv.saldo) : ''}"></label><button class="btn">Salva</button></form>`);
+  const tolte = BU.tolte(stato);
+  const gestisci = voce('bud-voci', 'Cambia le voci', `<ul class="movimenti">${B.righe.map(r => `<li><div><form data-form="bud-nome" data-id="${r.id}" class="form in-linea"><label>Nome<input name="nome" maxlength="40" required value="${esc(r.nome)}"></label><button class="btn piccolo">Ok</button></form></div><span>${r.id === 'altro' ? '' : bt('bud-togli', 'togli', `data-id="${r.id}"`, 'mini')}</span></li>`).join('')}</ul>
+    ${tolte.map(v => bt('bud-rimetti', 'Rimetti ' + v.nome, `data-id="${v.id}"`)).join('')}
+    <form data-form="bud-nuova" class="form in-linea"><label>Nuova voce<input name="nome" maxlength="40" required placeholder="es. Regali"></label><button class="btn">Aggiungi</button></form>
+    <p class="nota">Le spese di una voce tolta finiscono in «Altro». Per riempire una voce nuova, in «Domande» o in «Spese» usa una categoria con lo stesso nome (anche scrivendola).</p>`);
+  const fine = B.riepilogo ? scheda(`Com'è andata: ${esc(B.riepilogo.nome)}`, B.riepilogo.righe.map(t => `<p class="riepilogo">${esc(t)}</p>`).join('')) : '';
+  return `<p class="avvertenza">${BU.RIGA_BUDGET}</p>` + schedaStipendio() + testa + settimane + modi + elenco + fine + medieScheda + revolut + gestisci + '<a class="btn" href="#obiettivi">Obiettivi di risparmio e calcolatore</a>';
+}
+function scegliImporto(id, v) {
+  const b = BU.dati(stato); b.importi = b.importi || {};
+  if (v == null) delete b.importi[id]; else b.importi[id] = Math.max(0, Math.round(v * 100) / 100);
+  salva();
+}
+// mentre si scrive: totale e resto cambiano subito, senza ridisegnare (il cursore resta dov'è)
+function totaliBudget() {
+  const B = BU.calcola(A, stato);
+  const metti = (id, h) => { const e = document.getElementById(id); if (e) e.innerHTML = h; };
+  metti('bud-totale', euro(B.totale)); metti('bud-resta', restaTesto(B));
+  for (const r of B.righe) {
+    const li = document.querySelector(`ul.budget li[data-v="${r.id}"]`); if (!li) continue;
+    li.querySelector('.barra-v').innerHTML = r.budget > 0 || r.speso > 0 ? barra(r) : '';
+    const s = li.querySelector('.stato'); s.className = 'stato ' + r.livello; s.innerHTML = notaVoce(r);
+  }
+  if (B.stipendio != null) metti('bud-dopo', `Dopo i budget di spesa restano ${euro(B.stipendio - B.totSpese)}.`);
+}
+function azioneBudget(az, id) {
+  const b = BU.dati(stato);
+  if (az === 'bud-meno' || az === 'bud-piu') { const r = BU.calcola(A, stato).righe.find(x => x.id === id); if (r) scegliImporto(id, r.budget + (az === 'bud-piu' ? 10 : -10)); }
+  else if (az === 'bud-modo') b.modo = id;
+  else if (az === 'bud-proposta') { const tieni = {}; for (const k of ['investimenti', 'revolut']) if (b.importi && b.importi[k] != null) tieni[k] = b.importi[k]; b.importi = tieni; }
+  else if (az === 'bud-togli') { if ((b.mie || []).some(v => v.id === id)) b.mie = b.mie.filter(v => v.id !== id); else b.tolte = [...new Set([...(b.tolte || []), id])]; if (b.importi) delete b.importi[id]; }
+  else if (az === 'bud-rimetti') b.tolte = (b.tolte || []).filter(x => x !== id);
+  salva(); disegna();
+}
+function rispostaExtra(id, cat) {
+  const m = stato.movimenti.find(x => x.id === id); if (!m) return;
+  m.catManuale = cat; salva(); disegna(); avviso(cat === 'Stipendio' ? 'Ok: è lo stipendio.' : 'Ok: entrata straordinaria.');
+}
+
 // ---------- OBIETTIVI ----------
 function pObiettivi() {
   const ha = stato.movimenti.length > 0;
@@ -563,8 +665,8 @@ function pDati() {
     (stato.movimenti.some(m => m.chi) ? voce('nome', 'I tuoi bonifici', `<p>${M.nomeTitolare(stato) ? `I bonifici da e verso <b>${esc(M.nomeTitolare(stato))}</b> sono soldi tuoi spostati («Trasferimento»).` : 'Dimmi quale nome è il tuo: i bonifici da e verso quel nome non conteranno come entrate o spese.'}</p>${sceltaNome()}`) : '') +
     (stato.file.some(f => f.controllo) ? voce('controllo', 'Controllo cifre', stato.file.filter(f => f.controllo).map(f => riquadroControllo(f.nome, f.controllo)).join('')) : '') +
     voce('stipendio', 'Stipendio', A.stip && A.stip.trovato
-      ? `<p>Trovato da solo: <b>${esc(A.stip.nome)}</b>, circa ${euro(A.stip.importo)} verso il giorno ${A.stip.giorno} di ogni mese (${A.stip.volte} volte).</p>`
-      : `<p>Non ancora trovato (lo cerco da novembre 2026 e servono 2 mesi con lo stipendio). Puoi scriverlo tu, finché non lo trovo da solo.</p>
+      ? `<p>Stipendio letto: <b>${euro(A.stip.importo)}</b> del ${dataLunga(A.stip.ultimo)}, da <b>${esc(A.stip.nome)}</b> (${A.stip.volte === 1 ? '1 volta' : A.stip.volte + ' volte'}).</p>`
+      : `<p>Non ancora trovato: cerco, da novembre 2026, il bonifico del tuo datore di lavoro. Puoi scriverlo tu, finché non lo vedo.</p>
         <form data-form="stipendio" class="form griglia2"><label>Quanto (€)<input name="importo" inputmode="decimal" value="${imp.stipendioImporto || ''}"></label>
         <label>Che giorno del mese<input name="giorno" inputmode="numeric" value="${imp.stipendioGiorno || ''}"></label><button class="btn">Salva</button></form>`) +
     voce('copia', 'Copia di sicurezza', `<p class="piccolo">I dati stanno solo in questo browser: se li cancelli o cambi telefono si perdono (basta ricaricare gli estratti). Puoi salvarne una copia in un file.</p>
@@ -862,7 +964,10 @@ document.addEventListener('click', e => {
     salva(); disegna(); if (az === 'lezione' || az === 'letta' || az === 'impara-indice' || az === 'pac-apri' || az === 'pac-chiudi') window.scrollTo(0, 0);
     return;
   }
-  if (az === 'chiudi-conferma') chiudiConferma();
+  if (az.startsWith('bud-')) azioneBudget(az, b.dataset.id);
+  else if (az === 'extra-ok') rispostaExtra(b.dataset.id, M.EXTRA);
+  else if (az === 'extra-stipendio') rispostaExtra(b.dataset.id, 'Stipendio');
+  else if (az === 'chiudi-conferma') chiudiConferma();
   else if (az === 'chiudi-novita') chiudiNovita();
   else if (az === 'interrompi') { if (inLettura) inLettura.annullato = true; b.textContent = 'Mi fermo…'; b.disabled = true; }
   else if (az === 'salva-sicure') { if (inSospeso) salvaRisultati(inSospeso.risultati, inSospeso.errori, inSospeso.prima); }
@@ -932,6 +1037,14 @@ document.addEventListener('submit', e => {
     if (v != null && v < 0) return avviso('Il valore non può essere negativo.');
     if (v == null || !String(d.valore).trim()) delete stato.valoreTotale; else { stato.valoreTotale = { valore: v, il: new Date().toISOString() }; avviso('Valore salvato.'); }
   }
+  else if (tipo === 'revolut') { const v = numero(d.saldo); if (v == null || !String(d.saldo).trim()) return avviso('Scrivi un numero.'); BU.dati(stato).revolut = { saldo: v, il: M.oggiISO() }; avviso('Saldo salvato.'); }
+  else if (tipo === 'bud-nome' || tipo === 'bud-nuova') {
+    const nome = String(d.nome || '').trim(); if (!nome) return avviso('Scrivi un nome.');
+    const b = BU.dati(stato);
+    if (tipo === 'bud-nuova') b.mie = [...(b.mie || []), { id: 'v' + Date.now().toString(36), nome }];
+    else { const mia = (b.mie || []).find(v => v.id === f.dataset.id); if (mia) mia.nome = nome; else b.nomi = { ...b.nomi, [f.dataset.id]: nome }; }
+    avviso('Salvato.');
+  }
   else if (tipo === 'risparmio') { const v = numero(d.risparmio); stato.impostazioni.risparmioMese = v == null ? null : Math.max(0, v); avviso('Salvato.'); }
   else if (tipo === 'stipendio') { stato.impostazioni.stipendioImporto = numero(d.importo); stato.impostazioni.stipendioGiorno = Math.min(31, Math.max(1, parseInt(d.giorno) || 0)) || null; avviso('Salvato.'); }
   else if (tipo === 'obiettivo') { const c = numero(d.cifra); if (!c) return avviso('Scrivi la cifra.'); stato.obiettivi.push({ id: 'o' + Date.now(), nome: d.nome, cifra: c, data: d.data || null, messi: 0 }); }
@@ -946,7 +1059,7 @@ document.addEventListener('submit', e => {
   else if (tipo === 'calcolo') { stato.calcolo = { iniziale: numero(d.iniziale) || 0, mensile: numero(d.mensile) || 0, tasso: Math.min(30, Math.max(-10, numero(d.tasso) || 0)), anni: Math.min(60, Math.max(1, parseInt(d.anni) || 10)) }; }
   salva(); disegna();
 });
-document.addEventListener('input', e => { if (e.target.matches('[data-cerca]')) I.filtra(e.target); else if (e.target.matches('[data-pac]')) { scriviRisposta(stato, e.target.dataset.pac, e.target.value); salva(); } });
+document.addEventListener('input', e => { if (e.target.matches('input[data-bud]')) { const v = e.target.value.trim() === '' ? null : numero(e.target.value); if (v != null || e.target.value.trim() === '') { scegliImporto(e.target.dataset.bud, v); totaliBudget(); } } else if (e.target.matches('[data-cerca]')) I.filtra(e.target); else if (e.target.matches('[data-pac]')) { scriviRisposta(stato, e.target.dataset.pac, e.target.value); salva(); } });
 window.addEventListener('hashchange', () => { I.chiudiLezione(); I.chiudiPiano(); modifica = null; dubbio = null; disegna(); window.scrollTo(0, 0); });
 // menu (barra in alto sul PC, in basso sul telefono)
 document.addEventListener('click', e => {

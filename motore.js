@@ -15,7 +15,6 @@ export const BONUS = 'Bonus investito';
 export const INIZIO_STIPENDIO = '2026-11-01'; // prima di questa data lo stipendio arrivava su Intesa
 const RX_BONIFICO = /bonifico|trasferimento|transfer|überweisung|sepa|inbound|incoming/i;
 const RX_INTESA = /\bintesa\b|sanpaolo|san paolo/i;
-export const CAT_ENTRATE = ['Stipendio', 'Entrate varie', 'Rimborsi', 'Interessi e dividendi'];
 
 // Parole chiave -> categoria (l'ordine conta: la prima che combacia vince).
 const PAROLE = [
@@ -94,7 +93,8 @@ export function classifica(m, regole, regoleEntrate, daIntesa, mioNome) {
   }
   if (m.importo > 0) {
     if (sceltaEntrata === DA_INTESA && prima) return esci('trasferimento', DA_INTESA, 'lo hai detto tu');
-    if (sceltaEntrata && CAT_ENTRATE.includes(sceltaEntrata) && !(prima && sceltaEntrata === 'Stipendio')) return esci('entrata', sceltaEntrata, 'lo hai detto tu');
+    if (sceltaEntrata === TRASFERIMENTO) return esci('trasferimento', TRASFERIMENTO, 'lo hai detto tu');
+    if (sceltaEntrata && sceltaEntrata !== DA_INTESA && !(prima && sceltaEntrata === 'Stipendio')) return esci('entrata', sceltaEntrata, 'lo hai detto tu');
     if (RX_RENDITA.test(testo)) return esci('entrata', 'Interessi e dividendi', 'è scritto che sono interessi, dividendi o un premio');
     if (/carta|card|karte|rimbors|refund|storno/i.test(testo)) return esci('entrata', 'Rimborsi', 'soldi tornati sulla carta o rimborso');
     if (prima && eBonificoEntrata && daIntesa && daIntesa.has(k)) return esci('trasferimento', DA_INTESA, 'bonifico che si ripete ogni mese prima di novembre 2026', true);
@@ -129,7 +129,7 @@ function classificaTR(m, regole, regoleEntrate, daIntesa, mioNome) {
     const mio = mioNome && nomeNormale(m.chi) === nomeNormale(mioNome);
     if (scelta === DA_INTESA && prima) return esci('trasferimento', DA_INTESA, 'lo hai detto tu');
     if (scelta === TRASFERIMENTO) return esci('trasferimento', TRASFERIMENTO, 'lo hai detto tu');
-    if (scelta && CAT_ENTRATE.includes(scelta) && !(prima && scelta === 'Stipendio')) return esci('entrata', scelta, 'lo hai detto tu');
+    if (scelta && scelta !== DA_INTESA && !(prima && scelta === 'Stipendio')) return esci('entrata', scelta, 'lo hai detto tu');
     if (prima && m.intesa) return esci('trasferimento', DA_INTESA, 'bonifico dal tuo conto Intesa');
     if (mio) return esci('trasferimento', TRASFERIMENTO, 'bonifico a tuo nome');
     if (paypal) return esci('trasferimento', TRASFERIMENTO, 'soldi che arrivano da PayPal');
@@ -190,6 +190,19 @@ export function bonificiRicorrenti(movs) {
     const k = chiaveEsercente(m.descr); if (!g.has(k)) g.set(k, new Set()); g.get(k).add(mese(m.data));
   }
   return new Set([...g].filter(([, mesi]) => mesi.size >= 2).map(([k]) => k));
+}
+
+// ---------- negozi ----------
+export const versoDi = m => m.importo > 0 ? 'entrata' : 'spesa';
+// tutti i movimenti dell'estratto con lo stesso nome (quelli su cui vale una risposta)
+export const stessoNegozio = (movs, verso, k) => movs.filter(m => m.fonte !== 'manuale' && versoDi(m) === verso && chiaveEsercente(m.descr) === k);
+// i dati di un negozio, nello stesso formato di una domanda (serve per cambiare una risposta già data)
+export function schedaNegozio(movs, verso, k) {
+  const l = stessoNegozio(movs, verso, k).sort((a, b) => a.data < b.data ? -1 : 1);
+  if (!l.length) return null;
+  const u = l[l.length - 1];
+  return { id: verso + '|' + k, chiave: k, verso, movs: l, nome: nomeBello(u.descr), n: l.length, totale: somma(l.map(m => Math.abs(m.importo))), da: l[0].data, a: u.data, attuale: u.cat, perche: u.perche,
+    puoIntesa: l[0].data < INIZIO_STIPENDIO, puoStipendio: u.data >= INIZIO_STIPENDIO };
 }
 
 // ---------- domande ----------

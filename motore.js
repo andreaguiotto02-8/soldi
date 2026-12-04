@@ -2,6 +2,7 @@
 // Tutto gira nel browser: nessun dato esce dal telefono.
 'use strict';
 import { categoriaMcc, nomeNormale, indovinaNome } from './trcsv.js';
+import { delDatore, dividiBonifici, giornoTipico } from './stipendio.js';
 
 export const CATEGORIE = [
   'Spesa alimentare', 'Ristoranti e bar', 'Trasporti', 'Casa e bollette', 'Abbonamenti e app',
@@ -224,33 +225,45 @@ export function domande(movs) {
 }
 
 // ---------- stipendio ----------
-export function trovaStipendio(movs, imp) {
-  const gruppi = new Map();
-  for (const m of movs) {
-    if (m.gruppo !== 'entrata' || m.data < INIZIO_STIPENDIO || m.importo < 400 || m.cat === 'Interessi e dividendi' || m.cat === 'Rimborsi') continue;
-    const k = chiaveEsercente(m.descr); if (!gruppi.has(k)) gruppi.set(k, []); gruppi.get(k).push(m);
-  }
-  let migliore = null;
-  for (const [k, lista] of gruppi) {
-    const med = mediana(lista.map(m => m.importo));
-    const buoni = lista.filter(m => Math.abs(m.importo - med) <= med * 0.3);
-    const mesi = new Set(buoni.map(m => mese(m.data)));
-    if (mesi.size < 2) continue;
-    const tot = somma(buoni.map(m => m.importo));
-    if (!migliore || tot > migliore.tot) migliore = { k, lista: buoni, tot };
-  }
-  if (migliore) {
-    const l = migliore.lista.sort((a, b) => a.data < b.data ? -1 : 1);
-    const ultimo = l[l.length - 1];
+export const EXTRA = 'Entrata straordinaria';
+// Il datore di lavoro scelto a mano; i dati finti ne hanno uno inventato.
+export const datoreDi = stato => (stato.impostazioni || {}).datore || (stato.demo ? 'Rossi Logistica' : '');
+
+// Stipendio = solo i bonifici in entrata del datore di lavoro, da novembre 2026. Segna anche le categorie.
+export function trovaStipendio(movs, stato) {
+  const imp = stato.impostazioni || {}, datore = datoreDi(stato);
+  const l = movs.filter(m => m.importo > 0 && m.fonte !== 'manuale' && m.data >= INIZIO_STIPENDIO && m.gruppo !== 'investimento' && delDatore(m, datore))
+    .sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : (a.ord || 0) - (b.ord || 0));
+  const { stipendi, extra } = dividiBonifici(l, m => m.catManuale === 'Stipendio' ? 'si' : m.catManuale ? 'no' : null);
+  for (const m of stipendi) Object.assign(m, { gruppo: 'entrata', cat: 'Stipendio', incerto: false, perche: 'bonifico del tuo datore di lavoro' });
+  for (const m of extra) Object.assign(m, { gruppo: 'entrata', cat: m.catManuale || EXTRA, incerto: false, perche: m.catManuale ? 'lo hai detto tu' : 'bonifico del datore di lavoro diverso dal solito' });
+  if (stipendi.length) {
+    const ultimo = stipendi[stipendi.length - 1];
     return {
-      trovato: true, chiave: migliore.k, nome: nomeBello(ultimo.descr), importo: arrot(mediana(l.slice(-3).map(m => m.importo)), 1),
-      giorno: Math.round(mediana(l.map(m => dataDi(m.data).getDate()))), ultimo: ultimo.data, volte: l.length
+      trovato: true, chiave: chiaveEsercente(ultimo.descr), nome: nomeBello(ultimo.descr), importo: ultimo.importo,
+      giorno: giornoTipico(stipendi), ultimo: ultimo.data, volte: stipendi.length,
+      lista: stipendi.map(m => ({ data: m.data, importo: m.importo })), extra: extra.filter(m => !m.catManuale)
     };
   }
-  if (imp && imp.stipendioImporto > 0 && imp.stipendioGiorno >= 1) {
-    return { trovato: false, manuale: true, nome: 'Stipendio (scritto da te)', importo: Number(imp.stipendioImporto), giorno: Number(imp.stipendioGiorno), ultimo: null, volte: 0 };
+  if (imp.stipendioImporto > 0 && imp.stipendioGiorno >= 1) {
+    return { trovato: false, manuale: true, nome: 'Stipendio (scritto da te)', importo: Number(imp.stipendioImporto), giorno: Number(imp.stipendioGiorno), ultimo: null, volte: 0, lista: [], extra };
   }
   return null;
+}
+
+// Primo giorno di stipendio atteso dopo l'ultimo arrivato (almeno 15 giorni dopo).
+const attesoDopo = (stip, da) => prossimoStipendio(stip, piuGiorni(da, 15));
+// Periodo in corso: dallo stipendio vero (se c'è) al prossimo atteso.
+export function cicloDi(stip, oggi) {
+  if (!stip) return { inizio: oggi.slice(0, 8) + '01', fine: piuMesi(oggi.slice(0, 8) + '01', 1, 1) };
+  if (stip.ultimo && stip.ultimo <= oggi) {
+    const atteso = attesoDopo(stip, stip.ultimo);
+    if (atteso > oggi) return { inizio: stip.ultimo, fine: atteso };
+  }
+  const fine = prossimoStipendio(stip, oggi);
+  let inizio = piuMesi(fine, -1, stip.giorno);
+  if (stip.ultimo && inizio < stip.ultimo && stip.ultimo <= oggi) inizio = stip.ultimo;
+  return { inizio, fine };
 }
 
 // Prossimo giorno di stipendio dopo "dal" (stesso giorno del mese).
@@ -419,8 +432,9 @@ export function analizza(stato, oggi = oggiISO()) {
   const daIntesa = bonificiRicorrenti(movs);
   const mio = nomeTitolare(stato);
   for (const m of movs) classifica(m, stato.regole, stato.regoleEntrate, daIntesa, mio);
-  const stip = trovaStipendio(movs, stato.impostazioni);
-  if (stip && stip.trovato) for (const m of movs) if (m.gruppo === 'entrata' && chiaveEsercente(m.descr) === stip.chiave && Math.abs(m.importo - stip.importo) <= stip.importo * 0.3 && m.data >= INIZIO_STIPENDIO && !m.catManuale && !(stato.regoleEntrate || {})[stip.chiave]) { m.cat = 'Stipendio'; m.incerto = false; m.perche = 'si ripete ogni mese: è lo stipendio'; }
+  // «Stipendio» è solo quello del datore di lavoro: una vecchia risposta su altri nomi vale come entrata normale
+  for (const m of movs) if (m.gruppo === 'entrata' && m.cat === 'Stipendio' && !m.catManuale) m.cat = 'Entrate varie';
+  const stip = trovaStipendio(movs, stato);
   movs.sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : (a.ord || 0) - (b.ord || 0));
   const reali = movs.filter(m => m.fonte !== 'manuale');
   const fineDati = reali.length ? reali[reali.length - 1].data : null;
@@ -444,8 +458,7 @@ export function analizza(stato, oggi = oggiISO()) {
   }
 
   // ciclo (da stipendio a stipendio, altrimenti mese di calendario)
-  const inizioCiclo = stip ? ultimoStipendioTeorico(stip, oggi) : oggi.slice(0, 8) + '01';
-  const fineCiclo = stip ? prossimoStipendio(stip, oggi) : piuMesi(oggi.slice(0, 8) + '01', 1, 1);
+  const { inizio: inizioCiclo, fine: fineCiclo } = cicloDi(stip, oggi);
   const giorniRimasti = Math.max(1, giorniTra(oggi, fineCiclo));
   const lungCiclo = Math.max(1, giorniTra(inizioCiclo, fineCiclo));
 
@@ -503,7 +516,7 @@ export function avvisiDiOggi(A, stato) {
           `3) il resto sono circa ${euro(resto / (A.lungCiclo / 7))} a settimana. Nei primi giorni vai piano: è lì che il mese si decide.` });
     }
   } else if (!A.stip) {
-    out.push({ liv: 'info', titolo: 'Stipendio non ancora trovato', testo: 'Lo cerco da novembre 2026 (prima arrivava su Intesa). Quando arriverà su Trade Republic e caricherai l\'estratto conto, l\'app lo riconoscerà da sola (servono 2 mesi). Se vuoi, puoi scriverlo subito in Dati.' });
+    out.push({ liv: 'info', titolo: 'Stipendio non ancora trovato', testo: 'Lo cerco da novembre 2026 (prima arrivava su Intesa). Quando caricherai l\'estratto conto con il bonifico del tuo datore di lavoro lo riconoscerò da solo. Intanto il periodo è il mese di calendario.' });
   }
 
   // ritmo di spesa nel ciclo

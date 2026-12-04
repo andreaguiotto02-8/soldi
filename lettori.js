@@ -245,9 +245,9 @@ function periodoDelDocumento(righe) {
   for (const r of righe.slice(0, 60)) {
     const t = r.celle.map(c => c.s).join(' ');
     const m = t.match(/(\d{1,2})[ .]+([a-zä]{3,})\.?[ ]+(\d{4})\s*[-–]\s*(\d{1,2})[ .]+([a-zä]{3,})\.?[ ]+(\d{4})/i);
-    if (m) return { anno: +m[6], fine: leggiData(m[4] + ' ' + m[5] + ' ' + m[6]) };
+    if (m) return { anno: +m[6], inizio: leggiData(m[1] + ' ' + m[2] + ' ' + m[3]), fine: leggiData(m[4] + ' ' + m[5] + ' ' + m[6]) };
     const n = t.match(/(\d{1,2}[./]\d{1,2}[./]\d{4})\s*[-–]\s*(\d{1,2}[./]\d{1,2}[./]\d{4})/);
-    if (n) { const f = leggiData(n[2]); return { anno: f ? +f.slice(0, 4) : null, fine: f }; }
+    if (n) { const f = leggiData(n[2]); return { anno: f ? +f.slice(0, 4) : null, inizio: leggiData(n[1]), fine: f }; }
   }
   for (const r of righe.slice(0, 60)) {
     const m = r.celle.map(c => c.s).join(' ').match(/\b(20\d{2})\b/);
@@ -399,7 +399,7 @@ function ipotesi(celle, col, amountCols) {
 export async function leggiPDF(buffer, opz = {}) {
   const righe = await righePDF(buffer, opz);
   if (!righe.length) throw new Error('Il PDF non contiene testo leggibile (forse è una foto o una scansione).');
-  const { anno: annoDoc, fine: fineDoc } = periodoDelDocumento(righe);
+  const { anno: annoDoc, inizio: inizioDoc, fine: fineDoc } = periodoDelDocumento(righe);
   const panoramica = leggiPanoramica(righe);
   let col = null, inTabella = false, corrente = null, ultimaY = null, ultimaPag = null;
   const grezzi = [];
@@ -470,6 +470,7 @@ export async function leggiPDF(buffer, opz = {}) {
   const info = verificaConti(out, panoramica);
   info.scartate.push(...scartate);
   info.pagine = righe.numPagine || null;
+  info.periodo = { da: inizioDoc || null, a: fineDoc || null };
   info.righeTabella = grezzi.length;
   // pagine in mezzo al documento senza nessun movimento: potrebbero essere state saltate
   info.pagineSenzaMovimenti = [];

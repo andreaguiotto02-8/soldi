@@ -88,6 +88,13 @@ export function leggiTradeRepublic(righe) {
     if (genere === 'altro') tipiIgnoti.add(tipoTR || '(vuoto)');
 
     const x = { data, importo, genere, saldo: null, idTR: idTR || null, quando: r.datetime || data };
+    if (parti[1]) x.comm = parti[1];
+    if (parti[2]) x.tasse = parti[2];
+    if (genere === 'acquisto' || genere === 'vendita') {
+      const quote = Math.abs(numero(r.shares) || 0), prezzo = Math.abs(numero(r.price) || 0);
+      if (quote) x.quote = quote;
+      if (prezzo) x.prezzo = prezzo;
+    }
     if (mcc) x.mcc = mcc;
     if (genere === 'carta' || genere === 'prelievo') {
       x.descr = nomeRiga; x.tipo = genere === 'prelievo' ? 'Prelievo di contanti' : 'Transazione con carta';

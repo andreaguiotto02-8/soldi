@@ -8,9 +8,10 @@ import { leggiFile, SOGLIA_IMPORTO, COME_DIVIDERE } from './lettori.js';
 import { estrattoFinto } from './finti.js';
 import { NOMI_GENERE } from './trcsv.js';
 import { linee, colonne, attivaGrafici } from './grafici.js';
+import { interpreta, categoriePer } from './testo.js';
 import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from './consigli.js';
 
-export const VERSIONE = '1.7.0';
+export const VERSIONE = '1.8.0';
 const LETTORE = 3; // versione del lettore: i movimenti letti da versioni precedenti vengono sostituiti quando si ricarica lo stesso periodo
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
@@ -21,9 +22,11 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const AVVERTENZA = 'Queste sono informazioni e calcoli fatti sui tuoi dati, non consigli finanziari personalizzati. Prima di investire, valuta tu (o con un consulente) rischi e costi. L\'app non compra, non vende e non sposta mai soldi.';
 
 // ---------- stato ----------
-function vuoto() { return { movimenti: [], file: [], regole: {}, regoleEntrate: {}, impostazioni: {}, obiettivi: [], valori: {}, saldoManuale: null, demo: false }; }
+function vuoto() { return { movimenti: [], file: [], regole: {}, regoleEntrate: {}, mieCategorie: [], mieEntrate: [], note: {}, impostazioni: {}, obiettivi: [], valori: {}, saldoManuale: null, demo: false }; }
 // le risposte date da Otto restano anche quando si ricomincia da capo (valgono per sempre per quel nome)
-const vuotoConRisposte = s => { const r = s.regolePrima || s; return Object.assign(vuoto(), { regole: { ...r.regole }, regoleEntrate: { ...r.regoleEntrate } }); };
+const vuotoConRisposte = s => { const r = s.regolePrima || s; return Object.assign(vuoto(), { regole: { ...r.regole }, regoleEntrate: { ...r.regoleEntrate }, mieCategorie: [...(s.mieCategorie || [])], mieEntrate: [...(s.mieEntrate || [])], note: { ...(s.note || {}) } }); };
+const categorieSpesa = () => [...M.CATEGORIE, ...(stato.mieCategorie || [])];
+const notaDi = m => (stato.note || {})[M.versoDi(m) + '|' + M.chiaveEsercente(m.descr)] || '';
 let stato = carica();
 // pulizia all'avvio: importi assurdi (letti male da versioni vecchie) e dati finti mischiati a quelli veri
 let pulitiAvvio = 0, vecchiAvvio = 0;
@@ -132,7 +135,7 @@ function pOggi() {
         <form data-form="spesa" class="form">
           <label>Ho speso (€)<input name="importo" inputmode="decimal" required placeholder="12,50"></label>
           <label>Per cosa (facoltativo)<input name="descr" placeholder="es. pizza"></label>
-          <label>Categoria<select name="cat">${M.CATEGORIE.map(c => `<option ${c === ultimaCat ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+          <label>Categoria<select name="cat">${categorieSpesa().map(c => `<option ${c === ultimaCat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
           <button class="btn pri">Segna</button>
         </form>
         <p class="nota">Sparisce da sola quando carichi l'estratto di quei giorni.</p>`);
@@ -182,8 +185,8 @@ function ultimi() {
 function listaMov(l, conCategoria) {
   return `<ul class="movimenti">${l.map(m => `<li>
     <div><b>${esc(M.nomeBello(m.descr))}</b><small>${dataBreve(m.data)} · ${conCategoria && m.gruppo === 'spesa'
-      ? `<select data-cat="${esc(m.id)}" aria-label="Categoria">${[...(m.cat === M.DA_CONTROLLARE ? [M.DA_CONTROLLARE] : []), ...M.CATEGORIE, M.TRASFERIMENTO].map(c => `<option ${c === m.cat ? 'selected' : ''}>${c}</option>`).join('')}</select>`
-      : esc(m.cat)}${m.fonte === 'manuale' ? ' · scritta da te <button class="mini" data-az="togli" data-id="' + esc(m.id) + '">togli</button>' : ''}</small></div>
+      ? `<select data-cat="${esc(m.id)}" aria-label="Categoria">${[...new Set([...(m.cat === M.DA_CONTROLLARE ? [M.DA_CONTROLLARE] : []), ...categorieSpesa(), M.TRASFERIMENTO, m.cat])].map(c => `<option ${c === m.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`
+      : esc(m.cat)}${m.fonte !== 'manuale' && notaDi(m) ? ' · «' + esc(notaDi(m)) + '»' : ''}${m.fonte === 'manuale' ? ' · scritta da te <button class="mini" data-az="togli" data-id="' + esc(m.id) + '">togli</button>' : ''}</small></div>
     <span class="${m.importo > 0 && m.gruppo === 'entrata' ? 'verde' : ''}">${m.importo > 0 ? '+' : ''}${euro(m.importo)}</span></li>`).join('')}</ul>`;
 }
 
@@ -191,31 +194,53 @@ function listaMov(l, conCategoria) {
 // Una alla volta, risposta con un tocco, ricordata per quel nome. Non risponde? Nulla si blocca.
 const rimandate = new Set(); // «Dopo»: vanno in fondo (solo finché l'app è aperta)
 let ultimaRisposta = null;
+let modifica = null; // risposta già data che si sta cambiando: { verso, chiave }
+let dubbio = null; // testo scritto non chiaro: { id, scritto, perche, nota, scelte }
 const bt = (az, testo, extra = '', classe = 'btn') => `<button class="${classe}" data-az="${az}" ${extra}>${testo}</button>`;
+const quantiMov = n => n === 1 ? '1 movimento' : n + ' movimenti';
+// la domanda mostrata adesso: quella che si sta cambiando, altrimenti la prima in coda
+function domandaDi(id) {
+  if (modifica && modifica.verso + '|' + modifica.chiave === id) return M.schedaNegozio(A.movs, modifica.verso, modifica.chiave);
+  return A.domande.find(x => x.id === id);
+}
 function pDomande() {
   if (!stato.movimenti.length) return benvenuto();
   const coda = [...A.domande.filter(d => !rimandate.has(d.id)), ...A.domande.filter(d => rimandate.has(d.id))];
-  const d = coda[0];
-  const annulla = ultimaRisposta ? `<p class="nota">Ultima risposta: «${esc(ultimaRisposta.nome)}» → ${esc(ultimaRisposta.cat)}. ${bt('annulla-risposta', 'Annulla', '', 'mini')}</p>` : '';
+  const inModifica = modifica && M.schedaNegozio(A.movs, modifica.verso, modifica.chiave);
+  const d = inModifica || coda[0];
+  const u = ultimaRisposta;
+  const annulla = u ? `<p class="nota ultima">Ultima risposta: «${esc(u.nome)}» → ${esc(u.cat)}. Vale per <b>${quantiMov(u.n)}</b> di questo negozio e per i prossimi.${u.nuova ? ' Ho creato la categoria nuova: da ora te la propongo.' : ''}${u.nota ? ' Nota: «' + esc(u.nota) + '».' : ''} ${bt('cambia', 'Cambia', `data-chiave="${esc(u.chiave)}" data-verso="${u.verso}"`, 'mini')} ${bt('annulla-risposta', 'Annulla', '', 'mini')}</p>` : '';
   let carta;
   if (!d) carta = scheda('Domande', `<p class="esito-ok">Nessuna domanda in attesa.</p>${annulla}`);
   else {
-    const scelte = d.verso === 'spesa' ? [...M.CATEGORIE, M.TRASFERIMENTO]
-      : [...(d.puoIntesa ? [M.DA_INTESA] : []), M.TRASFERIMENTO, ...(d.puoStipendio ? ['Stipendio'] : []), 'Entrate varie', 'Rimborsi', 'Interessi e dividendi'];
-    carta = scheda('Domande', `
-      <p class="piccolo">${A.domande.length === 1 ? 'Ne resta 1' : 'Ne restano ' + A.domande.length}, prima le cifre più grosse.</p>
+    const nota = (stato.note || {})[d.id];
+    const incerto = dubbio && dubbio.id === d.id ? dubbio : null;
+    const data = `data-id="${esc(d.id)}"`;
+    carta = scheda(inModifica ? 'Cambia risposta' : 'Domande', `
+      ${inModifica ? '' : `<p class="piccolo">${A.domande.length === 1 ? 'Ne resta 1' : 'Ne restano ' + A.domande.length}, prima le cifre più grosse.</p>`}
       <p class="domanda-nome">${esc(d.nome)}</p>
       <p>${d.verso === 'spesa' ? 'Hai speso' : 'Hai ricevuto'} <b>${euro(d.totale)}</b> ${d.n === 1 ? `il ${dataLunga(d.a)}` : `in ${d.n} volte, dal ${dataBreve(d.da)} al ${dataLunga(d.a)}`}.</p>
+      <p class="piccolo">La risposta vale per <b>${quantiMov(d.n)}</b> di questo negozio e per i prossimi.</p>
       <p><b>${d.verso === 'spesa' ? 'Che spesa è?' : 'Che soldi sono?'}</b></p>
-      <div class="scelte">${scelte.map(c => bt('rispondi', c, `data-id="${esc(d.id)}" data-cat-r="${esc(c)}"`, c === d.attuale ? 'btn pri' : 'btn')).join('')}</div>
-      <p class="nota">Ora è in «${esc(d.attuale)}» (${esc(d.perche)}). La risposta vale anche per le prossime volte.</p>
-      ${coda.length > 1 ? bt('dopo', 'Dopo', `data-id="${esc(d.id)}"`) : ''}
+      <div class="scelte">${categoriePer(d, stato).map(c => bt('rispondi', esc(c), `${data} data-cat-r="${esc(c)}"`, c === d.attuale ? 'btn pri' : 'btn')).join('')}</div>
+      <form data-form="scrivi" ${data} class="form in-linea scrivi"><label>Scrivi tu<input name="testo" type="text" maxlength="120" autocomplete="off" enterkeyhint="send" placeholder="una categoria o due parole" value="${esc(incerto ? incerto.scritto : '')}" required></label><button class="btn">Invia</button></form>
+      ${incerto ? `<div class="esito-dubbio dubbio-testo" role="alert"><p><b>${esc(incerto.perche)}</b> Tocca quello giusto, oppure riscrivi.</p>
+        <div class="scelte">${incerto.scelte.map((s, i) => bt('scegli-dubbio', (s.nuova ? 'Nuova: ' : '') + esc(s.cat), `data-i="${i}"`)).join('')}</div></div>` : ''}
+      <p class="nota">Ora è in «${esc(d.attuale)}» (${esc(d.perche)}).${nota ? ' La tua nota: «' + esc(nota) + '».' : ''}</p>
+      ${inModifica ? bt('fine-modifica', 'Lascia com\'è') : coda.length > 1 ? bt('dopo', 'Dopo', data) : ''}
       ${annulla}`);
   }
-  return carta + comeDecido();
+  return carta + tueRisposte() + comeDecido();
+}
+function tueRisposte() {
+  const risposte = [...Object.entries(stato.regole || {}).map(([k, c]) => [k, c, 'spesa']), ...Object.entries(stato.regoleEntrate || {}).map(([k, c]) => [k, c, 'entrata'])].sort();
+  return voce('risposte', `Le tue risposte (${risposte.length})`, risposte.length ? `<ul class="movimenti">${risposte.map(([k, c, v]) => {
+    const n = M.stessoNegozio(A.movs, v, k).length, nota = (stato.note || {})[v + '|' + k];
+    const chi = `data-chiave="${esc(k)}" data-verso="${v}"`;
+    return `<li><div><b>${esc(k)}</b><small>${esc(c)} · ${quantiMov(n)}${nota ? ' · «' + esc(nota) + '»' : ''}</small></div><span>${n ? bt('cambia', 'cambia', chi, 'mini') : ''} ${bt('dimentica', 'dimentica', chi, 'mini')}</span></li>`;
+  }).join('')}</ul>` : '<p class="piccolo">Ancora nessuna.</p>');
 }
 function comeDecido() {
-  const risposte = [...Object.entries(stato.regole || {}).map(([k, c]) => [k, c, 'spesa']), ...Object.entries(stato.regoleEntrate || {}).map(([k, c]) => [k, c, 'entrata'])].sort();
   return voce('come', 'Come decido la categoria', `
     <p>Guardo il <b>nome del negozio</b> (o la descrizione) e il tipo di operazione scritti nell'estratto. Vale la prima regola che si applica:</p>
     <ol class="punti">
@@ -229,29 +254,46 @@ function comeDecido() {
       <li><b>Parole note nel nome:</b> per esempio «Esselunga» è spesa alimentare, «Netflix» abbonamento, «Trenitalia» trasporti, «farmacia» salute.</li>
       <li>Se niente di questo si applica, resta in <b>«${M.DA_CONTROLLARE}»</b> e ti faccio una domanda (non per le cifre sotto i 10 € viste una volta sola).</li>
     </ol>
-    <p class="nota">Sono regole semplici e possono sbagliare: per correggere cambia la categoria in «Spese». L'intelligenza artificiale non legge i tuoi movimenti.</p>
-    <h3>Risposte e correzioni ricordate (${risposte.length})</h3>
-    ${risposte.length ? `<ul class="movimenti">${risposte.map(([k, c, v]) => `<li><div><b>${esc(k)}</b><small>${esc(c)}</small></div>${bt('dimentica', 'dimentica', `data-chiave="${esc(k)}" data-verso="${v}"`, 'mini')}</li>`).join('')}</ul>` : '<p class="piccolo">Ancora nessuna.</p>'}`);
+    <p class="nota">Sono regole semplici e possono sbagliare: per correggere cambia la categoria in «Spese». L'intelligenza artificiale non legge i tuoi movimenti.</p>`);
 }
-function rispondi(id, cat) {
-  const d = A.domande.find(x => x.id === id); if (!d) return;
+// Salva la risposta per quel negozio: vale per tutti i suoi movimenti, anche quelli corretti a mano uno per uno.
+function rispondi(id, cat, { nota = '', nuova = false } = {}) {
+  const d = domandaDi(id); if (!d) return;
   const campo = d.verso === 'spesa' ? 'regole' : 'regoleEntrate';
-  stato[campo] = stato[campo] || {};
-  ultimaRisposta = { campo, chiave: d.chiave, prima: stato[campo][d.chiave], nome: d.nome, cat };
+  const mie = d.verso === 'spesa' ? 'mieCategorie' : 'mieEntrate';
+  stato[campo] = stato[campo] || {}; stato.note = stato.note || {}; stato[mie] = stato[mie] || [];
+  const movs = M.stessoNegozio(stato.movimenti, d.verso, d.chiave);
+  const creata = nuova && !categoriePer(d, stato).includes(cat);
+  ultimaRisposta = { campo, mie, id: d.id, chiave: d.chiave, verso: d.verso, nome: d.nome, cat, n: movs.length, nuova: creata, nota,
+    prima: stato[campo][d.chiave], notaPrima: stato.note[d.id], manuali: movs.filter(m => m.catManuale).map(m => [m.id, m.catManuale]) };
+  if (creata) stato[mie].push(cat);
   stato[campo][d.chiave] = cat;
-  rimandate.delete(id); salva(); disegna();
+  if (nota) stato.note[d.id] = nota;
+  for (const m of movs) delete m.catManuale;
+  rimandate.delete(id); modifica = null; dubbio = null;
+  salva(); disegna(); avviso(`Ok: «${d.nome}» → ${cat} (${quantiMov(movs.length)}).`);
+}
+function scrivi(id, testo) {
+  const d = domandaDi(id); if (!d) return;
+  const r = interpreta(testo, d, stato);
+  if (r.tipo === 'chiedi') { dubbio = { id, scritto: testo.trim(), ...r }; disegna(); return; }
+  rispondi(id, r.cat, { nota: r.nota, nuova: r.tipo === 'nuova' });
 }
 function annullaRisposta() {
   const u = ultimaRisposta; if (!u) return;
   if (u.prima === undefined) delete stato[u.campo][u.chiave]; else stato[u.campo][u.chiave] = u.prima;
-  ultimaRisposta = null; salva(); disegna();
+  if (u.notaPrima === undefined) delete stato.note[u.id]; else stato.note[u.id] = u.notaPrima;
+  if (u.nuova) stato[u.mie] = stato[u.mie].filter(c => c !== u.cat);
+  for (const [id, c] of u.manuali) { const m = stato.movimenti.find(x => x.id === id); if (m) m.catManuale = c; }
+  ultimaRisposta = null; modifica = null; dubbio = null; salva(); disegna();
 }
 function dimentica(chiave, verso) {
   delete (stato[verso === 'spesa' ? 'regole' : 'regoleEntrate'] || {})[chiave];
-  for (const m of stato.movimenti) if (m.fonte !== 'manuale' && (m.importo > 0 ? 'entrata' : 'spesa') === verso && M.chiaveEsercente(m.descr) === chiave) delete m.catManuale;
-  ultimaRisposta = null; salva(); disegna();
+  delete (stato.note || {})[verso + '|' + chiave];
+  for (const m of M.stessoNegozio(stato.movimenti, verso, chiave)) delete m.catManuale;
+  ultimaRisposta = null; modifica = null; dubbio = null; salva(); disegna();
 }
-const avvisoDomande = () => A.domande.length ? scheda('', `<p><b>${A.domande.length === 1 ? 'Ho 1 domanda' : 'Ho ' + A.domande.length + ' domande'}</b> per sistemare le categorie. Un tocco a risposta, quando vuoi.</p><a class="btn pri" href="#domande">Rispondi</a>`, 'evidenza') : '';
+const avvisoDomande = () => A.domande.length ? scheda('', `<p><b>${A.domande.length === 1 ? 'Ho 1 domanda' : 'Ho ' + A.domande.length + ' domande'}</b> per sistemare le categorie. Un tocco o due parole, quando vuoi.</p><a class="btn pri" href="#domande">Rispondi</a>`, 'evidenza') : '';
 
 // ---------- periodi: prima e dopo lo stipendio su Trade Republic ----------
 function periodi() {
@@ -778,7 +820,10 @@ document.addEventListener('click', e => {
   else if (az === 'finti') caricaFinti();
   else if (az === 'mio-nome') { stato.impostazioni.mioNome = b.dataset.nome; salva(); disegna(); chiudiConferma(); avviso(b.dataset.nome ? 'Ok: quei bonifici sono soldi tuoi spostati.' : 'Ok, nessun nome.'); }
   else if (az === 'rispondi') rispondi(b.dataset.id, b.dataset.catR);
-  else if (az === 'dopo') { rimandate.delete(b.dataset.id); rimandate.add(b.dataset.id); disegna(); }
+  else if (az === 'dopo') { rimandate.delete(b.dataset.id); rimandate.add(b.dataset.id); dubbio = null; disegna(); }
+  else if (az === 'scegli-dubbio') { const s = dubbio && dubbio.scelte[Number(b.dataset.i)]; if (s) rispondi(dubbio.id, s.cat, { nota: dubbio.nota, nuova: s.nuova }); }
+  else if (az === 'cambia') { modifica = { verso: b.dataset.verso, chiave: b.dataset.chiave }; dubbio = null; disegna(); window.scrollTo(0, 0); }
+  else if (az === 'fine-modifica') { modifica = null; dubbio = null; disegna(); }
   else if (az === 'annulla-risposta') annullaRisposta();
   else if (az === 'dimentica') dimentica(b.dataset.chiave, b.dataset.verso);
   else if (az === 'togli-finti') { if (confirm('Tolgo i dati finti?')) { stato = vuotoConRisposte(stato); ultimaRisposta = null; salva(); disegna(); } }
@@ -819,6 +864,7 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const d = Object.fromEntries(new FormData(f));
   const tipo = f.dataset.form;
+  if (tipo === 'scrivi') { if (String(d.testo || '').trim()) scrivi(f.dataset.id, String(d.testo)); return; }
   if (tipo === 'saldo') { const v = numero(d.saldo); if (v == null) return avviso('Scrivi un numero.'); stato.saldoManuale = { valore: v, data: M.oggiISO(), il: Date.now() }; avviso('Saldo salvato.'); }
   else if (tipo === 'spesa') {
     const v = numero(d.importo); if (!v) return avviso('Scrivi quanto hai speso.');
@@ -837,7 +883,7 @@ document.addEventListener('submit', e => {
   else if (tipo === 'calcolo') { stato.calcolo = { iniziale: numero(d.iniziale) || 0, mensile: numero(d.mensile) || 0, tasso: Math.min(30, Math.max(-10, numero(d.tasso) || 0)), anni: Math.min(60, Math.max(1, parseInt(d.anni) || 10)) }; }
   salva(); disegna();
 });
-window.addEventListener('hashchange', () => { disegna(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { modifica = null; dubbio = null; disegna(); window.scrollTo(0, 0); });
 // menu (barra in alto sul PC, in basso sul telefono)
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-vai]'); if (!b) return;

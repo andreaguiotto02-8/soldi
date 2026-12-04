@@ -25,8 +25,9 @@ export function estrattoFinto(fine = '2026-11-30', mesi = 12) {
     if (g === 3) add(d, -400, 'Bonifico', 'Bonifico a Mario Rossi affitto stanza');
     if (g === 5) add(d, -9.99, carta, 'ILIAD ITALIA');
     if (g === 12) add(d, -10.99, carta, 'SPOTIFY P2F9A7');
-    if (g === 18) add(d, (d >= new Date(2026, 7, 1)) ? -15.99 : -13.99, carta, 'NETFLIX.COM');
-    if (g === 27) add(d, 1650, 'Bonifico', 'Bonifico in entrata da ROSSI LOGISTICA SRL stipendio');
+    if (g === 18) add(d, (d >= new Date(f.getFullYear(), f.getMonth() - 3, 1)) ? -15.99 : -13.99, carta, 'NETFLIX.COM');
+    if (g === 27) add(d, 1650, 'Bonifico', isoDi(d) < '2026-11-01' ? 'Bonifico in entrata da conto INTESA SANPAOLO' : 'Bonifico in entrata da ROSSI LOGISTICA SRL stipendio');
+    if (g === 15) add(d, -tra(18, 24), carta, 'OFFICINA LA RUOTA');
     // spesa alimentare
     if (rnd() < 0.32) add(d, -tra(12, 68), carta, sce(['ESSELUNGA MILANO', 'CONAD CITY', 'LIDL ITALIA', 'CARREFOUR EXPRESS']));
     // bar e ristoranti (più spesso dopo lo stipendio)

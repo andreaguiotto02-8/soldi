@@ -1,7 +1,8 @@
-// Investimenti: quote, costo, guadagni e valore. Solo calcoli sul telefono: nessun prezzo viene scaricato.
-// (Non c'è una fonte di prezzi dei fondi gratuita e permessa che si possa leggere dal telefono: il valore lo scrive il proprietario.)
+// Investimenti: quote, costo, guadagni e valore. Solo calcoli sul telefono.
+// Per le crypto il prezzo arriva da prezzi.js. Per fondi ed ETF non c'è una fonte di prezzi dei fondi gratuita e permessa che si possa leggere dal telefono: il valore lo scrive il proprietario.)
 'use strict';
 import { mese, giorniTra, piuMesi, piuGiorni } from './motore.js';
+import { cryptoDi, vecchio } from './prezzi.js';
 
 export const GIORNI_VECCHIO = 35;
 export const SCARTO_MAX = 0.3;
@@ -56,7 +57,7 @@ function controlla(valore, il, oggi, ultimaOperazione, stima) {
   return avvisi;
 }
 
-export function portafoglio(A, stato) {
+export function portafoglio(A, stato, prezzi = {}) {
   const tutte = A.inv.posizioni.map(posizione);
   const date = stato.valoriData || {};
   const aperte = tutte.filter(p => p.posseduto), chiuse = tutte.filter(p => !p.posseduto);
@@ -66,12 +67,20 @@ export function portafoglio(A, stato) {
     p.valoreIl = date[p.chiave] || null;
     p.stima = p.quote && p.ultimoPrezzo ? p.quote * p.ultimoPrezzo.prezzo : null;
     p.avvisi = p.valore == null ? [] : controlla(p.valore, p.valoreIl, A.oggi, p.ultimo, p.stima);
+    // crypto: quote × ultimo prezzo letto, salvo un valore scritto a mano più di recente
+    p.crypto = cryptoDi(p);
+    const z = p.crypto && p.quote ? prezzi[p.crypto] : null;
+    p.auto = null;
+    if (z && !(p.valore != null && p.valoreIl > z.il)) {
+      p.auto = z; p.valore = p.quote * z.prezzo; p.valoreIl = z.il;
+      p.avvisi = vecchio(z.il) ? ['Il prezzo ha più di 2 ore: controlla la connessione e riapri Soldi.'] : [];
+    }
   }
   const somma = (l, f) => l.reduce((s, x) => s + (f(x) || 0), 0);
   const costo = somma(aperte, p => p.costo);
   // valore totale: il più recente tra il totale scritto e la somma dei fondi (se li hai scritti tutti)
   const fondi = aperte.length && aperte.every(p => p.valore != null)
-    ? { valore: somma(aperte, p => p.valore), il: aperte.map(p => p.valoreIl || '').sort()[0] || null, avvisi: [...new Set(aperte.flatMap(p => p.avvisi))], come: 'fondi' } : null;
+    ? { valore: somma(aperte, p => p.valore), il: aperte.map(p => p.valoreIl || '').sort()[0] || null, auto: aperte.some(p => p.auto), avvisi: [...new Set(aperte.flatMap(p => p.avvisi))], come: 'fondi' } : null;
   const T = stato.valoreTotale;
   let totale = null;
   if (T && aperte.length) {

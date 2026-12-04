@@ -316,3 +316,18 @@ details.aiuto summary{list-style:none}
 details.aiuto summary::-webkit-details-marker{display:none}
 details.aiuto summary::after{content:"\203A";margin-left:.5em;color:var(--mu);font-size:1.3em;transition:transform .15s}
 details.aiuto[open] summary::after{transform:rotate(90deg)}
+
+/* domande */
+.num{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--ye);color:#111;font-size:11px;font-style:normal;font-weight:700;line-height:18px;text-align:center;margin-left:4px}
+nav.barra .tab{position:relative}
+nav.barra .tab .num{position:absolute;top:3px;left:calc(50% + 6px);margin:0}
+.domanda-nome{font-size:1.3em;font-weight:800;overflow-wrap:anywhere}
+.scelte{display:grid;grid-template-columns:1fr 1fr;gap:.45em;margin:.5em 0}
+.scelte .btn{margin:0}
+ol.punti{list-style:decimal;padding-left:1.4em}
+/* controllo cifre */
+.controllo{background:var(--pan2);border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:var(--r-s);padding:.6em .8em;margin:.6em 0}
+.controllo.guarda{border-left-color:var(--ye)}.controllo.parziale{border-left-color:var(--bl)}
+.controllo>small{display:block;color:var(--mu)}
+.controllo li i{display:inline-block;width:1em;font-style:normal;font-weight:800;color:var(--ok)}
+.controllo li.guarda i{color:var(--ye)}.controllo li.nonposso i{color:var(--bl)}

@@ -14,8 +14,9 @@ import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from '
 import * as I from './impara.js';
 import { leggiPiano, scriviRisposta } from './pac.js';
 import * as BU from './budget.js';
+import * as PR from './prezzi.js';
 
-export const VERSIONE = '1.12.0';
+export const VERSIONE = '1.13.0';
 const LETTORE = 3; // versione del lettore: i movimenti letti da versioni precedenti vengono sostituiti quando si ricarica lo stesso periodo
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
@@ -387,9 +388,17 @@ const percentoTesto = p => (p > 0 ? '+' : '') + p.toFixed(1).replace('.', ',') +
 const avvisiValore = l => l.map(t => `<p class="esito-dubbio">${t}</p>`).join('');
 const campo = (v) => v != null ? String(v).replace('.', ',') : '';
 
+// Prezzi crypto: si ridisegna solo se non stai scrivendo in un campo.
+function aggiornaPrezzi() {
+  PR.aggiorna().then(nuovi => { if (nuovi && location.hash === '#investimenti' && !document.activeElement.matches('input, textarea, select')) disegna(); });
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && location.hash === '#investimenti') disegna(); });
+setInterval(() => { if (!document.hidden && location.hash === '#investimenti' && !document.activeElement.matches('input, textarea, select')) disegna(); }, PR.OGNI_MS + 1000);
+
 function pInvestimenti() {
   if (!stato.movimenti.length) return benvenuto();
-  const I = A.inv, P = portafoglio(A, stato);
+  const I = A.inv, P = portafoglio(A, stato, PR.salvati());
+  if (P.aperte.some(p => p.crypto)) aggiornaPrezzi();
   const versato = I.posizioni.reduce((s, p) => s + p.versato, 0);
   const pianoMese = I.posizioni.reduce((s, p) => s + p.pianoMese, 0);
   const anno = M.piuGiorni(A.oggi, -365);
@@ -403,7 +412,7 @@ function pInvestimenti() {
       <div><small>${P.guadagno != null && P.guadagno < 0 ? 'Perdita' : 'Guadagno'} non incassato</small><b class="${P.guadagno != null ? colore(P.guadagno) : ''}">${P.guadagno != null ? conSegno(P.guadagno) : '—'}</b></div>
       <div><small>In percentuale</small><b class="${P.percento != null ? colore(P.percento) : ''}">${P.percento != null ? percentoTesto(P.percento) : '—'}</b></div>
     </div>
-    ${V ? `<p class="nota">Valore scritto da te ${quando(V.il)} (${V.come === 'totale' ? 'totale' : 'somma dei fondi'}).</p>${avvisiValore(V.avvisi)}` : '<p class="esito-dubbio">I prezzi non si aggiornano da soli. Scrivi qui sotto quanto valgono oggi i tuoi investimenti (lo leggi su Trade Republic).</p>'}
+    ${V ? `<p class="nota">${V.auto ? 'Somma dei fondi: crypto al prezzo letto, il resto scritto da te.' : `Valore scritto da te ${quando(V.il)} (${V.come === 'totale' ? 'totale' : 'somma dei fondi'}).`}</p>${avvisiValore(V.avvisi)}` : '<p class="esito-dubbio">I prezzi non si aggiornano da soli. Scrivi qui sotto quanto valgono oggi i tuoi investimenti (lo leggi su Trade Republic).</p>'}
     <form data-form="valore-totale" class="form in-linea"><label>Valore di oggi di tutti gli investimenti<input name="valore" inputmode="decimal" value="${campo(stato.valoreTotale && stato.valoreTotale.valore)}" placeholder="€"></label><button class="btn piccolo">Ok</button></form>
     ${riga('Versato in tutto (acquisti)', euro(P.comprato))}${riga('Rientrato dalle vendite', euro(P.incassato))}
     ${riga('Guadagno incassato con le vendite', P.completo ? conSegno(P.realizzato) : 'non calcolabile')}
@@ -429,9 +438,9 @@ function pInvestimenti() {
       <div class="peso"><i style="width:${peso.toFixed(1)}%"></i></div>
       <small>Pagato ${euro(p.costo)}${p.quote != null ? ` · ${p.quote.toLocaleString('it-IT', { maximumFractionDigits: 6 })} quote` : ''}${p.prezzoMedio ? ` · prezzo medio ${euro(p.prezzoMedio)}` : ''}</small>
       <small>${p.ultimoPrezzo ? `Ultimo prezzo di una tua operazione: ${euro(p.ultimoPrezzo.prezzo)} il ${dataLunga(p.ultimoPrezzo.data)}` : ''}${p.isin ? ` · codice ${esc(p.isin)}` : ''}</small>
-      <form data-form="valore" data-chiave="${esc(p.chiave)}" class="form in-linea"><label>Valore di oggi di questo fondo<input name="valore" inputmode="decimal" value="${campo(p.valore)}" placeholder="€"></label><button class="btn piccolo">Ok</button></form>
-      ${diff != null ? `<p class="${colore(diff)}">${diff >= 0 ? 'Guadagno' : 'Perdita'} ${euro(Math.abs(diff))}${p.costo > 0 ? ` (${percentoTesto(diff / p.costo * 100)})` : ''}</p><p class="nota">Scritto ${quando(p.valoreIl)}.</p>${avvisiValore(p.avvisi)}` : ''}</li>`;
-  }).join('')}</ul><p class="nota">Le percentuali sono ${P.aperte.every(x => x.valore != null) ? 'sul valore che hai scritto' : 'su quanto hai pagato'}.</p>` : '<p>Al momento non risultano fondi posseduti.</p>';
+      <form data-form="valore" data-chiave="${esc(p.chiave)}" class="form in-linea"><label>Valore di oggi di questo fondo<input name="valore" inputmode="decimal" value="${campo(p.auto ? (stato.valori || {})[p.chiave] : p.valore)}" placeholder="€"></label><button class="btn piccolo">Ok</button></form>
+      ${diff != null ? `<p class="${colore(diff)}">${diff >= 0 ? 'Guadagno' : 'Perdita'} ${euro(Math.abs(diff))}${p.costo > 0 ? ` (${percentoTesto(diff / p.costo * 100)})` : ''}</p><p class="nota">${p.auto ? `${PR.quandoPrezzo(p.auto.il)}: ${euro(p.auto.prezzo)} (<a href="https://coinpaprika.com" target="_blank" rel="noopener noreferrer">Powered by CoinPaprika</a>).` : `Scritto ${quando(p.valoreIl)}.`}</p>${avvisiValore(p.avvisi)}` : ''}</li>`;
+  }).join('')}</ul><p class="nota">Le percentuali sono ${P.aperte.every(x => x.valore != null) ? 'sul valore di oggi' : 'su quanto hai pagato'}.</p>` : '<p>Al momento non risultano fondi posseduti.</p>';
   const venduti = P.chiuse.length ? `<h3>Venduti del tutto</h3>${P.chiuse.map(p => riga(esc(p.nome), p.realizzato != null ? conSegno(p.realizzato) : '—')).join('')}` : '';
   const noto = scheda('Cosa noto', cosaNoto(P, A, euro).map(o => `<h3>${o.titolo}</h3><p class="piccolo">${esc(o.testo)}</p>`).join('') + `<p class="avvertenza">${NON_CONSULENTE}</p>`);
   const intMesi = [...I.interessiMese.entries()].sort().slice(-12);
@@ -674,11 +683,12 @@ function pDati() {
       <label class="btn">Ripristina da una copia<input type="file" accept=".json,application/json" data-ripristina hidden></label>`) +
     voce('condividi', 'Dal menu «Condividi»', `<p>In Trade Republic apri l'estratto conto (PDF), tocca <b>Condividi</b> e scegli <b>Soldi</b>: lo leggo subito. Serve Soldi installata sul telefono (Chrome → ⋮ → «Aggiungi a schermata Home»). Il file resta sul telefono e viene tolto appena letto.</p>`) +
     voce('privacy', 'Privacy e limiti', `<ul class="punti">
-      <li>Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server e non manda i tuoi dati a nessuno (è bloccata anche tecnicamente: parla solo con il proprio sito e con Claude).</li>
+      <li>Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server e non manda i tuoi dati a nessuno (è bloccata anche tecnicamente: parla solo con il proprio sito, con Claude e con il sito dei prezzi crypto).</li>
       <li>Unica eccezione, solo se premi «Chiedi a Claude» in Investimenti: parte un riassunto di <b>soli totali arrotondati</b>, che puoi leggere prima. Niente movimenti, negozi, nomi o date.</li>
       <li>L'app non entra nel conto e non muove soldi: legge solo il file che carichi tu.</li>
       <li>Niente notifiche sul telefono: gli avvisi e la lezione proposta li trovi in <b>Oggi</b>.</li>
-      <li>I prezzi dei fondi non vengono scaricati (non c\'è una fonte gratuita e permessa): il valore di oggi lo scrivi tu, se vuoi.</li>
+      <li>Se hai crypto, in Investimenti il telefono legge i prezzi da CoinPaprika: chiede sempre lo stesso elenco di 14 crypto e non manda nulla di tuo (il sito vede solo la connessione).</li>
+      <li>I prezzi di fondi ed ETF non vengono scaricati (non c\'è una fonte gratuita e permessa): il valore di oggi lo scrivi tu, se vuoi.</li>
       <li>${AVVERTENZA}</li></ul>`) +
     voce('novita', 'Novità', '<div id="novita" class="piccolo">…</div>') +
     voce('reset', 'Ricominciare da capo', `<p class="nota">Se le cifre non ti sembrano giuste: cancella tutto e ricondividi l'estratto conto.</p><button class="btn ko" data-az="cancella">Cancella tutti i dati e ricomincia</button>${pulitiAvvio ? `<p class="esito-dubbio">All'apertura ho tolto ${pulitiAvvio} movimenti con cifre non credibili o dati finti.</p>` : ''}`) +

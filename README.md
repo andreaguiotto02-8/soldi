@@ -10,3 +10,5 @@ Piccola app personale per leggere l'estratto conto di Trade Republic (PDF o CSV)
 - Le indicazioni sugli investimenti sono informative, non consigli finanziari personalizzati.
 - Lettura PDF con [pdf.js](https://github.com/mozilla/pdf.js) (licenza Apache 2.0, in `vendor/`).
 - «Impara» (`impara.js`, `lezioni.js`): lezioni, quiz, glossario e simulatore per imparare. Non è consulenza finanziaria. Gli esempi con i propri dati sono calcolati sul dispositivo.
+
+- «Budget» (`budget.js`, `stipendio.js`): periodi da stipendio a stipendio, budget proposti e modificabili. Calcoli solo sul dispositivo. Non è consulenza finanziaria.

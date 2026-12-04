@@ -3,12 +3,15 @@
 'use strict';
 import * as M from './motore.js';
 import { portafoglio } from './portafoglio.js';
+import { paginaPiano } from './pac.js';
 import { LEZIONI, GLOSSARIO, CONTROLLATO } from './lezioni.js';
 
 export const RIGA_FISSA = 'Questa sezione serve a imparare, non è consulenza finanziaria.';
 export const OGNI_GIORNI = 7;
 
-let aperta = null, semplice = false, risposte = {}, cerca = '';
+let aperta = null, piano = false, semplice = false, risposte = {}, cerca = '';
+export function chiudiPiano() { piano = false; }
+export function apriPiano() { piano = true; }
 export function chiudiLezione() { aperta = null; semplice = false; risposte = {}; }
 
 const dati = stato => (stato.impara = Object.assign({ lette: {}, proposta: null, spento: false, sim: null }, stato.impara));
@@ -105,7 +108,9 @@ export function pagina(ctx) {
   const d = dati(stato);
   const fissa = `<p class="avvertenza">${RIGA_FISSA}</p>`;
   const l = LEZIONI.find(x => x.id === aperta);
-  if (l) return fissa + lezione(l, ctx);
+  if (l) return fissa + lezione(l, ctx, piano);
+  if (piano) return paginaPiano(ctx, scenari);
+  const invito = scheda('Piano di accumulo', `<p class="piccolo">Quattro passi per capire come si costruisce: il tuo piano di ora, gli esempi, quanto ti resta e le domande da farti.</p><button class="btn pri" data-az="pac-apri">Apri</button>`, 'evidenza');
   const lette = LEZIONI.filter(x => d.lette[x.id]).length;
   const elenco = scheda('Lezioni', `<p class="piccolo">2-3 minuti l'una. Lette ${lette} di ${LEZIONI.length}.</p><ul class="lezioni">${LEZIONI.map((x, i) => `<li><button data-az="lezione" data-id="${x.id}"><span>${i + 1}. ${x.titolo}</span><i>${d.lette[x.id] ? '✓' : '›'}</i></button></li>`).join('')}</ul>`);
   const s = d.sim || { mensile: Math.round(portafoglio(ctx.A, stato).aperte.reduce((a, p) => a + p.pianoMese, 0)) || 100, anni: 10, z: 4 };
@@ -124,10 +129,10 @@ export function pagina(ctx) {
     <dl class="glossario">${GLOSSARIO.map(([p, t]) => `<div${trova(p + ' ' + t, cerca) ? '' : ' hidden'}><dt>${p}</dt><dd>${t}</dd></div>`).join('')}</dl><p class="nota" data-nessuna hidden>Nessuna parola trovata.</p>`);
   const avvisi = scheda('Proposta della settimana', `<p class="piccolo">Al massimo una volta a settimana ti propongo una lezione non ancora letta, dentro l'app (in «Oggi»). Niente notifiche sul telefono.</p>
     <button class="btn" data-az="impara-avvisi">${d.spento ? 'Riaccendi la proposta' : 'Spegni la proposta'}</button>`);
-  return fissa + elenco + sim + gloss + avvisi;
+  return fissa + invito + elenco + sim + gloss + avvisi;
 }
 
-function lezione(l, ctx) {
+function lezione(l, ctx, dalPiano) {
   const { scheda } = ctx;
   const i = LEZIONI.indexOf(l), dopo = LEZIONI[i + 1];
   const es = esempio(l.id, ctx);
@@ -136,7 +141,7 @@ function lezione(l, ctx) {
     const data = risposte[q];
     return `<div class="quiz"><p><b>${d}</b></p><div class="scelte">${r.map((t, k) => `<button class="btn${data != null && k === ok ? ' ok' : data === k ? ' ko' : ''}" data-az="quiz" data-q="${q}" data-k="${k}">${data != null && k === ok ? '✓ ' : data === k ? '✗ ' : ''}${t}</button>`).join('')}</div>${data != null ? `<p class="piccolo" role="status">${data === ok ? 'Giusto.' : 'Non proprio.'} ${perche}</p>` : ''}</div>`;
   }).join('');
-  return `<button class="btn" data-az="impara-indice">‹ Tutte le lezioni</button>`
+  return `<button class="btn" data-az="impara-indice">‹ ${dalPiano ? 'Torna al piano di accumulo' : 'Tutte le lezioni'}</button>`
     + scheda(`${i + 1}. ${l.titolo}`, `${semplice ? '<p class="nota">Detto più semplice:</p>' : ''}${testo}
       <button class="btn" data-az="semplice">${semplice ? 'Torna alla spiegazione completa' : 'Non ho capito'}</button>`)
     + (es ? scheda(ctx.stato.demo ? 'Esempio con i dati finti' : 'Nei tuoi dati', `<div class="piccolo">${es}</div><p class="nota">Solo fatti: cosa fare lo decidi tu.</p>`) : '')
@@ -144,7 +149,7 @@ function lezione(l, ctx) {
     + scheda('', `<details class="aiuto"><summary>Fonti</summary><ul class="punti">${l.fonti.map(([n, u]) => `<li><a href="${u}" target="_blank" rel="noopener noreferrer">${n}</a></li>`).join('')}</ul></details>
       <p class="nota">${l.legge ? `Dipende dalla legge: regole controllate il ${CONTROLLATO}.` : `Contenuti controllati il ${CONTROLLATO}.`}</p>
       ${dopo ? `<button class="btn pri grande" data-az="lezione" data-id="${dopo.id}">Ho letto: prossima lezione</button>` : ''}
-      <button class="btn grande" data-az="letta">Ho letto: torna all'elenco</button>`);
+      <button class="btn grande" data-az="letta">Ho letto: torna ${dalPiano ? 'al piano di accumulo' : "all'elenco"}</button>`);
 }
 
 // Ritorna true se l'azione era di «Impara» (poi l'app salva e ridisegna).
@@ -156,6 +161,8 @@ export function azione(az, b, stato, oggi) {
     chiudiLezione(); aperta = b.dataset.id;
   } else if (az === 'letta') { segna(); chiudiLezione(); }
   else if (az === 'impara-indice') chiudiLezione();
+  else if (az === 'pac-apri') { chiudiLezione(); piano = true; }
+  else if (az === 'pac-chiudi') piano = false;
   else if (az === 'semplice') semplice = !semplice;
   else if (az === 'quiz') risposte[b.dataset.q] = Number(b.dataset.k);
   else if (az === 'impara-avvisi') d.spento = !d.spento;

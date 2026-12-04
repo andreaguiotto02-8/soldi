@@ -12,8 +12,9 @@ import { linee, colonne, attivaGrafici } from './grafici.js';
 import { interpreta, categoriePer } from './testo.js';
 import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from './consigli.js';
 import * as I from './impara.js';
+import { leggiPiano, scriviRisposta } from './pac.js';
 
-export const VERSIONE = '1.10.0';
+export const VERSIONE = '1.11.0';
 const LETTORE = 3; // versione del lettore: i movimenti letti da versioni precedenti vengono sostituiti quando si ricarica lo stesso periodo
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
@@ -26,7 +27,7 @@ const AVVERTENZA = 'Queste sono informazioni e calcoli fatti sui tuoi dati, non 
 // ---------- stato ----------
 function vuoto() { return { movimenti: [], file: [], regole: {}, regoleEntrate: {}, mieCategorie: [], mieEntrate: [], note: {}, impostazioni: {}, obiettivi: [], valori: {}, saldoManuale: null, demo: false }; }
 // le risposte date da Otto restano anche quando si ricomincia da capo (valgono per sempre per quel nome)
-const vuotoConRisposte = s => { const r = s.regolePrima || s; return Object.assign(vuoto(), { regole: { ...r.regole }, regoleEntrate: { ...r.regoleEntrate }, mieCategorie: [...(s.mieCategorie || [])], mieEntrate: [...(s.mieEntrate || [])], note: { ...(s.note || {}) }, ...(s.impara ? { impara: s.impara } : {}) }); };
+const vuotoConRisposte = s => { const r = s.regolePrima || s; return Object.assign(vuoto(), { regole: { ...r.regole }, regoleEntrate: { ...r.regoleEntrate }, mieCategorie: [...(s.mieCategorie || [])], mieEntrate: [...(s.mieEntrate || [])], note: { ...(s.note || {}) }, ...(s.impara ? { impara: s.impara } : {}), ...(s.pac ? { pac: s.pac } : {}) }); };
 const categorieSpesa = () => [...M.CATEGORIE, ...(stato.mieCategorie || [])];
 const notaDi = m => (stato.note || {})[M.versoDi(m) + '|' + M.chiaveEsercente(m.descr)] || '';
 let stato = carica();
@@ -442,7 +443,7 @@ function pInvestimenti() {
       ${riga('se rende il 2% all\'anno', euro(r(2), true))}${riga('se rende il 5% all\'anno', euro(r(5), true))}${riga('se rende il 7% all\'anno', euro(r(7), true))}
       <p class="nota">Esempi di calcolo, non previsioni: i mercati possono anche scendere.</p>`);
   }
-  return `<p class="avvertenza">${NON_CONSULENTE}</p>` + scheda('Investimenti', riassunto) + andamento + scheda('I tuoi fondi', fondi + venduti) + noto + grafInt + proiezione + consigliClaude();
+  return `<p class="avvertenza">${NON_CONSULENTE}</p>` + scheda('Investimenti', riassunto) + scheda('Piano di accumulo', '<p class="piccolo">Il tuo piano di ora, esempi, quanto ti resta e domande per capire.</p><button class="btn" data-az="vai-piano">Apri</button>') + andamento + scheda('I tuoi fondi', fondi + venduti) + noto + grafInt + proiezione + consigliClaude();
 }
 
 function consigliClaude() {
@@ -854,10 +855,11 @@ function caricaFinti() {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-az]'); if (!b) return;
   const az = b.dataset.az;
+  if (az === 'vai-piano') { location.hash = '#impara'; setTimeout(() => { I.apriPiano(); disegna(); }, 30); return; }
   if (az === 'vai-lezione') { location.hash = '#impara'; setTimeout(() => { I.azione('lezione', b, stato, M.oggiISO()); disegna(); }, 30); return; }
   if (I.azione(az, b, stato, M.oggiISO())) {
     if (az === 'impara-avvisi') avviso(stato.impara.spento ? 'Non ti propongo più lezioni. Le trovi sempre in «Impara».' : 'Proposta settimanale riaccesa.');
-    salva(); disegna(); if (az === 'lezione' || az === 'letta' || az === 'impara-indice') window.scrollTo(0, 0);
+    salva(); disegna(); if (az === 'lezione' || az === 'letta' || az === 'impara-indice' || az === 'pac-apri' || az === 'pac-chiudi') window.scrollTo(0, 0);
     return;
   }
   if (az === 'chiudi-conferma') chiudiConferma();
@@ -934,6 +936,7 @@ document.addEventListener('submit', e => {
   else if (tipo === 'stipendio') { stato.impostazioni.stipendioImporto = numero(d.importo); stato.impostazioni.stipendioGiorno = Math.min(31, Math.max(1, parseInt(d.giorno) || 0)) || null; avviso('Salvato.'); }
   else if (tipo === 'obiettivo') { const c = numero(d.cifra); if (!c) return avviso('Scrivi la cifra.'); stato.obiettivi.push({ id: 'o' + Date.now(), nome: d.nome, cifra: c, data: d.data || null, messi: 0 }); }
   else if (tipo === 'messi') { const o = stato.obiettivi.find(x => x.id === f.dataset.id); if (o) o.messi = numero(d.messi) || 0; }
+  else if (tipo === 'pac') leggiPiano(stato, d, new FormData(f).getAll('fondo'), numero);
   else if (tipo === 'simulatore') I.leggiSimulatore(stato, d, numero);
   else if (tipo === 'chiave-claude') {
     const k = String(d.chiave || '').trim();
@@ -943,8 +946,8 @@ document.addEventListener('submit', e => {
   else if (tipo === 'calcolo') { stato.calcolo = { iniziale: numero(d.iniziale) || 0, mensile: numero(d.mensile) || 0, tasso: Math.min(30, Math.max(-10, numero(d.tasso) || 0)), anni: Math.min(60, Math.max(1, parseInt(d.anni) || 10)) }; }
   salva(); disegna();
 });
-document.addEventListener('input', e => { if (e.target.matches('[data-cerca]')) I.filtra(e.target); });
-window.addEventListener('hashchange', () => { I.chiudiLezione(); modifica = null; dubbio = null; disegna(); window.scrollTo(0, 0); });
+document.addEventListener('input', e => { if (e.target.matches('[data-cerca]')) I.filtra(e.target); else if (e.target.matches('[data-pac]')) { scriviRisposta(stato, e.target.dataset.pac, e.target.value); salva(); } });
+window.addEventListener('hashchange', () => { I.chiudiLezione(); I.chiudiPiano(); modifica = null; dubbio = null; disegna(); window.scrollTo(0, 0); });
 // menu (barra in alto sul PC, in basso sul telefono)
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-vai]'); if (!b) return;

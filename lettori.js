@@ -46,6 +46,8 @@ function iso(a, m, g) {
 const RX_INIZIO_DATA = /^(\d{1,2})\.?\s*(gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic|jan|may|jun|jul|aug|sep|oct|dec|mär|mai|okt|dez)[a-z]*\.?(\s+\d{4})?$|^\d{1,2}[./]\d{1,2}[./]\d{2,4}$|^\d{4}-\d{2}-\d{2}$|^\d{1,2}$/i;
 const RX_IMPORTO = /^[-−–—‐-‒﹣－+]?\s*€?\s*[\d.,']*\d[.,]\d{2}\s*(€|EUR)?$/i;
 
+import { eCSVTradeRepublic, leggiTradeRepublic } from './trcsv.js';
+
 // ---------- CSV ----------
 function dividiCSV(testo) {
   testo = testo.replace(/^﻿/, '');
@@ -81,6 +83,7 @@ const COLONNE = {
 export function leggiCSV(testo) {
   const righe = dividiCSV(testo);
   if (righe.length < 2) throw new Error('Il file CSV sembra vuoto.');
+  if (eCSVTradeRepublic(righe[0].map(c => c.trim().toLowerCase()))) return leggiTradeRepublic(righe);
   let idxIntest = -1, mappa = null;
   for (let r = 0; r < Math.min(10, righe.length); r++) {
     const intest = righe[r].map(c => c.trim().toLowerCase().replace(/\s+/g, ' '));
@@ -521,9 +524,9 @@ export async function leggiFile(file, opz = {}) {
   const out = grezzi.map((g, i) => {
     const base = [g.data, g.importo == null ? '?' : g.importo.toFixed(2), (g.descr || '').toLowerCase().replace(/\s+/g, ' '), g.saldo == null ? '' : g.saldo.toFixed(2)].join('|');
     const n = (visti.get(base) || 0) + 1; visti.set(base, n);
-    const { dubbioLettura, ...resto } = g;
+    const { dubbioLettura, idTR, ...resto } = g;
     if (!resto.dubbio && resto.importo != null && Math.abs(resto.importo) > SOGLIA_IMPORTO) resto.dubbio = `importo troppo grande (${virg(Math.abs(resto.importo))} €): da controllare, non lo sommo`;
-    return { ...resto, id: hash(base + '#' + n), ord: i, fonte: pdf ? 'pdf' : 'csv' };
+    return { ...resto, id: idTR ? 'tr-' + idTR : hash(base + '#' + n), ord: i, fonte: pdf ? 'pdf' : 'csv' };
   });
   out.info = grezzi.info || { scartate: [], avvisi: [], verificato: false, saldoFinale: null };
   return out;

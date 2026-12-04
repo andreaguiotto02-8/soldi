@@ -3,12 +3,13 @@
 // i consigli sugli investimenti, che mandano a Claude un riassunto di soli totali arrotondati (vedi consigli.js).
 'use strict';
 import * as M from './motore.js';
+import { controllaCifre } from './controllo.js';
 import { leggiFile, SOGLIA_IMPORTO, COME_DIVIDERE } from './lettori.js';
 import { estrattoFinto } from './finti.js';
 import { linee, colonne, attivaGrafici } from './grafici.js';
 import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from './consigli.js';
 
-export const VERSIONE = '1.5.0';
+export const VERSIONE = '1.6.0';
 const LETTORE = 3; // versione del lettore: i movimenti letti da versioni precedenti vengono sostituiti quando si ricarica lo stesso periodo
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
@@ -19,7 +20,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const AVVERTENZA = 'Queste sono informazioni e calcoli fatti sui tuoi dati, non consigli finanziari personalizzati. Prima di investire, valuta tu (o con un consulente) rischi e costi. L\'app non compra, non vende e non sposta mai soldi.';
 
 // ---------- stato ----------
-function vuoto() { return { movimenti: [], file: [], regole: {}, impostazioni: {}, obiettivi: [], valori: {}, saldoManuale: null, demo: false }; }
+function vuoto() { return { movimenti: [], file: [], regole: {}, regoleEntrate: {}, impostazioni: {}, obiettivi: [], valori: {}, saldoManuale: null, demo: false }; }
+// le risposte date da Otto restano anche quando si ricomincia da capo (valgono per sempre per quel nome)
+const vuotoConRisposte = s => { const r = s.regolePrima || s; return Object.assign(vuoto(), { regole: { ...r.regole }, regoleEntrate: { ...r.regoleEntrate } }); };
 let stato = carica();
 // pulizia all'avvio: importi assurdi (letti male da versioni vecchie) e dati finti mischiati a quelli veri
 let pulitiAvvio = 0, vecchiAvvio = 0;
@@ -57,13 +60,17 @@ function avvisoVecchi(v) {
 const SEZIONI = [
   { id: 'oggi', nome: 'Oggi', icona: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>' },
   { id: 'spese', nome: 'Spese', icona: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>' },
+  { id: 'domande', nome: 'Domande', icona: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/>' },
   { id: 'investimenti', nome: 'Investimenti', icona: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>' },
   { id: 'obiettivi', nome: 'Obiettivi', icona: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>' },
   { id: 'dati', nome: 'Dati', icona: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>' }
 ];
 function disegnaMenu(v) {
-  document.getElementById('menu-pc').innerHTML = SEZIONI.map(s => `<button data-vai="${s.id}"${s.id === v ? ' class="act" aria-current="page"' : ''}>${s.nome}</button>`).join('');
-  document.getElementById('menu-tel').innerHTML = SEZIONI.map(s => `<button class="tab" data-vai="${s.id}"${s.id === v ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${s.icona}</svg>${s.nome}</button>`).join('');
+  const n = A.domande.length;
+  const num = s => s.id === 'domande' && n ? `<i class="num" aria-label="${n} da rispondere">${n > 99 ? '99+' : n}</i>` : '';
+  try { if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch {}
+  document.getElementById('menu-pc').innerHTML = SEZIONI.map(s => `<button data-vai="${s.id}"${s.id === v ? ' class="act" aria-current="page"' : ''}>${s.nome}${num(s)}</button>`).join('');
+  document.getElementById('menu-tel').innerHTML = SEZIONI.map(s => `<button class="tab" data-vai="${s.id}"${s.id === v ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${s.icona}</svg>${s.nome}${num(s)}</button>`).join('');
 }
 
 export function disegna() {
@@ -71,7 +78,7 @@ export function disegna() {
   const v = SEZIONI.some(s => s.id === vista()) ? vista() : 'oggi';
   disegnaMenu(v);
   document.getElementById('banner-finti').hidden = !stato.demo;
-  const pagine = { oggi: pOggi, spese: pSpese, investimenti: pInvestimenti, obiettivi: pObiettivi, dati: pDati };
+  const pagine = { oggi: pOggi, spese: pSpese, domande: pDomande, investimenti: pInvestimenti, obiettivi: pObiettivi, dati: pDati };
   main().innerHTML = avvisoVecchi(v) + pagine[v]();
   attivaGrafici(main());
   if (v === 'dati') mostraNovita();
@@ -130,7 +137,7 @@ function pOggi() {
   const elencoAvvisi = avvisi.length
     ? avvisi.map(a => `<div class="avviso ${a.liv}"><b><span class="etich">${etichette[a.liv]}:</span> ${esc(a.titolo)}</b><p>${esc(a.testo)}</p></div>`).join('')
     : '<p>Nessun avviso oggi.</p>';
-  return testa + scheda('Avvisi di oggi', elencoAvvisi) + giornoPerGiorno() + ultimi();
+  return avvisoDomande() + testa + scheda('Avvisi di oggi', elencoAvvisi) + giornoPerGiorno() + ultimi();
 }
 function formSaldo() {
   return `<form data-form="saldo" class="form in-linea"><label>Saldo di oggi (€)<input name="saldo" inputmode="decimal" required placeholder="${A && A.saldo != null ? A.saldo.toFixed(2).replace('.', ',') : '1.234,56'}"></label><button class="btn">Salva</button></form>`;
@@ -172,15 +179,99 @@ function ultimi() {
 function listaMov(l, conCategoria) {
   return `<ul class="movimenti">${l.map(m => `<li>
     <div><b>${esc(M.nomeBello(m.descr))}</b><small>${dataBreve(m.data)} · ${conCategoria && m.gruppo === 'spesa'
-      ? `<select data-cat="${esc(m.id)}" aria-label="Categoria">${M.CATEGORIE.map(c => `<option ${c === m.cat ? 'selected' : ''}>${c}</option>`).join('')}</select>`
+      ? `<select data-cat="${esc(m.id)}" aria-label="Categoria">${(m.cat === M.DA_CONTROLLARE ? [M.DA_CONTROLLARE, ...M.CATEGORIE] : M.CATEGORIE).map(c => `<option ${c === m.cat ? 'selected' : ''}>${c}</option>`).join('')}</select>`
       : esc(m.cat)}${m.fonte === 'manuale' ? ' · scritta da te <button class="mini" data-az="togli" data-id="' + esc(m.id) + '">togli</button>' : ''}</small></div>
-    <span class="${m.importo > 0 ? 'verde' : ''}">${m.importo > 0 ? '+' : ''}${euro(m.importo)}</span></li>`).join('')}</ul>`;
+    <span class="${m.importo > 0 && m.gruppo !== 'trasferimento' ? 'verde' : ''}">${m.importo > 0 ? '+' : ''}${euro(m.importo)}</span></li>`).join('')}</ul>`;
+}
+
+// ---------- DOMANDE ----------
+// Una alla volta, risposta con un tocco, ricordata per quel nome. Non risponde? Nulla si blocca.
+const rimandate = new Set(); // «Dopo»: vanno in fondo (solo finché l'app è aperta)
+let ultimaRisposta = null;
+const bt = (az, testo, extra = '', classe = 'btn') => `<button class="${classe}" data-az="${az}" ${extra}>${testo}</button>`;
+function pDomande() {
+  if (!stato.movimenti.length) return benvenuto();
+  const coda = [...A.domande.filter(d => !rimandate.has(d.id)), ...A.domande.filter(d => rimandate.has(d.id))];
+  const d = coda[0];
+  const annulla = ultimaRisposta ? `<p class="nota">Ultima risposta: «${esc(ultimaRisposta.nome)}» → ${esc(ultimaRisposta.cat)}. ${bt('annulla-risposta', 'Annulla', '', 'mini')}</p>` : '';
+  let carta;
+  if (!d) carta = scheda('Domande', `<p class="esito-ok">Nessuna domanda in attesa.</p>${annulla}`);
+  else {
+    const scelte = d.verso === 'spesa' ? M.CATEGORIE
+      : [...(d.puoIntesa ? [M.DA_INTESA] : []), ...(d.puoStipendio ? ['Stipendio'] : []), 'Entrate varie', 'Rimborsi', 'Interessi e dividendi'];
+    carta = scheda('Domande', `
+      <p class="piccolo">${A.domande.length === 1 ? 'Ne resta 1' : 'Ne restano ' + A.domande.length}, prima le cifre più grosse.</p>
+      <p class="domanda-nome">${esc(d.nome)}</p>
+      <p>${d.verso === 'spesa' ? 'Hai speso' : 'Hai ricevuto'} <b>${euro(d.totale)}</b> ${d.n === 1 ? `il ${dataLunga(d.a)}` : `in ${d.n} volte, dal ${dataBreve(d.da)} al ${dataLunga(d.a)}`}.</p>
+      <p><b>${d.verso === 'spesa' ? 'Che spesa è?' : 'Che soldi sono?'}</b></p>
+      <div class="scelte">${scelte.map(c => bt('rispondi', c, `data-id="${esc(d.id)}" data-cat-r="${esc(c)}"`, c === d.attuale ? 'btn pri' : 'btn')).join('')}</div>
+      <p class="nota">Ora è in «${esc(d.attuale)}» (${esc(d.perche)}). La risposta vale anche per le prossime volte.</p>
+      ${coda.length > 1 ? bt('dopo', 'Dopo', `data-id="${esc(d.id)}"`) : ''}
+      ${annulla}`);
+  }
+  return carta + comeDecido();
+}
+function comeDecido() {
+  const risposte = [...Object.entries(stato.regole || {}).map(([k, c]) => [k, c, 'spesa']), ...Object.entries(stato.regoleEntrate || {}).map(([k, c]) => [k, c, 'entrata'])].sort();
+  return voce('come', 'Come decido la categoria', `
+    <p>Guardo il <b>nome del negozio</b> (o la descrizione) e il tipo di operazione scritti nell'estratto. Vale la prima regola che si applica:</p>
+    <ol class="punti">
+      <li><b>Soldi tra i tuoi conti:</b> prima di novembre 2026, un bonifico in entrata con scritto «Intesa» o «Sanpaolo» è un «${M.DA_INTESA}». Non è un'entrata di lavoro.</li>
+      <li><b>Investimenti:</b> acquisti, vendite e piani di accumulo (c'è il codice del titolo o parole come «piano di accumulo»).</li>
+      <li><b>Entrate:</b> prima conta quello che hai risposto tu; poi interessi e dividendi; poi rimborsi sulla carta. Un bonifico di almeno 200 € che si ripete in 2 mesi prima di novembre 2026 lo considero da Intesa (e te lo chiedo).</li>
+      <li><b>Stipendio:</b> solo da novembre 2026, quando un'entrata simile di almeno 400 € si ripete in 2 mesi.</li>
+      <li><b>Spese corrette da te:</b> se hai cambiato la categoria o risposto a una domanda, vale quello.</li>
+      <li><b>Tasse e commissioni:</b> quando è scritto (imposta, commissione…).</li>
+      <li><b>Parole note nel nome:</b> per esempio «Esselunga» è spesa alimentare, «Netflix» abbonamento, «Trenitalia» trasporti, «farmacia» salute.</li>
+      <li>Se niente di questo si applica, resta in <b>«${M.DA_CONTROLLARE}»</b> e ti faccio una domanda (non per le cifre sotto i 10 € viste una volta sola).</li>
+    </ol>
+    <p class="nota">Sono regole semplici e possono sbagliare: per correggere cambia la categoria in «Spese». L'intelligenza artificiale non legge i tuoi movimenti.</p>
+    <h3>Risposte e correzioni ricordate (${risposte.length})</h3>
+    ${risposte.length ? `<ul class="movimenti">${risposte.map(([k, c, v]) => `<li><div><b>${esc(k)}</b><small>${esc(c)}</small></div>${bt('dimentica', 'dimentica', `data-chiave="${esc(k)}" data-verso="${v}"`, 'mini')}</li>`).join('')}</ul>` : '<p class="piccolo">Ancora nessuna.</p>'}`);
+}
+function rispondi(id, cat) {
+  const d = A.domande.find(x => x.id === id); if (!d) return;
+  const campo = d.verso === 'spesa' ? 'regole' : 'regoleEntrate';
+  stato[campo] = stato[campo] || {};
+  ultimaRisposta = { campo, chiave: d.chiave, prima: stato[campo][d.chiave], nome: d.nome, cat };
+  stato[campo][d.chiave] = cat;
+  rimandate.delete(id); salva(); disegna();
+}
+function annullaRisposta() {
+  const u = ultimaRisposta; if (!u) return;
+  if (u.prima === undefined) delete stato[u.campo][u.chiave]; else stato[u.campo][u.chiave] = u.prima;
+  ultimaRisposta = null; salva(); disegna();
+}
+function dimentica(chiave, verso) {
+  delete (stato[verso === 'spesa' ? 'regole' : 'regoleEntrate'] || {})[chiave];
+  for (const m of stato.movimenti) if (m.fonte !== 'manuale' && (m.importo > 0 ? 'entrata' : 'spesa') === verso && M.chiaveEsercente(m.descr) === chiave) delete m.catManuale;
+  ultimaRisposta = null; salva(); disegna();
+}
+const avvisoDomande = () => A.domande.length ? scheda('', `<p><b>${A.domande.length === 1 ? 'Ho 1 domanda' : 'Ho ' + A.domande.length + ' domande'}</b> per sistemare le categorie. Un tocco a risposta, quando vuoi.</p><a class="btn pri" href="#domande">Rispondi</a>`, 'evidenza') : '';
+
+// ---------- periodi: prima e dopo lo stipendio su Trade Republic ----------
+function periodi() {
+  const blocco = (titolo, nota, mesi, colonna, campo) => mesi.length ? `<h3>${titolo}</h3><p class="piccolo">${nota}</p>
+    <table class="per-anno"><tr><th>Mese</th><th>Spese</th><th>${colonna}</th></tr>${mesi.map(r => `<tr><td>${nomeMese(r.mese)}</td><td>${euro(r.spese)}</td><td>${euro(r[campo])}</td></tr>`).join('')}</table>` : '';
+  const soglia = M.mese(M.INIZIO_STIPENDIO);
+  return scheda('Periodi', blocco('Fino a ottobre 2026 · stipendio su Intesa', 'In questo periodo non c\'è nessuno stipendio. I bonifici da Intesa sono soldi tuoi spostati: non contano come entrate né come risparmio. Le spese contano tutte (categorie, abbonamenti, spese fisse).', A.mesi.filter(r => r.mese < soglia), 'Da Intesa', 'daIntesa')
+    + blocco('Da novembre 2026 · stipendio su Trade Republic', 'Entrate e stipendio si contano da qui.', A.mesi.filter(r => r.mese >= soglia), 'Entrate', 'entrate'));
+}
+
+// ---------- riquadro «Controllo cifre» ----------
+const SEGNO = { ok: '✓', guarda: '!', nonposso: '?' };
+function riquadroControllo(nome, c) {
+  if (!c) return '';
+  const titolo = c.stato === 'ok' ? 'tutto ok' : c.stato === 'parziale' ? 'niente di strano, ma non ho potuto verificare tutto' : c.nRighe ? `${c.nRighe === 1 ? '1 riga' : c.nRighe + ' righe'} da guardare` : 'qualcosa non torna';
+  return `<div class="controllo ${c.stato}"><b>Controllo cifre: ${titolo}</b>${nome ? `<small>${esc(nome)}</small>` : ''}
+    <ul class="punti">${c.voci.map(v => `<li class="${v.esito}"><i>${SEGNO[v.esito]}</i> <b>${v.nome}:</b> ${esc(v.testo)}</li>`).join('')}</ul>
+    ${c.righe.length ? `<ul class="movimenti dubbi">${c.righe.map(r => `<li><div><b>${esc(r.descr)}</b><small>${gmA(r.data)} · ${esc(r.motivo)}</small></div><span>${euroSegno(r.importo)}</span></li>`).join('')}</ul>${c.nRighe > c.righe.length ? `<p class="nota">…e altre ${c.nRighe - c.righe.length}.</p>` : ''}` : ''}</div>`;
 }
 
 // ---------- SPESE ----------
 function pSpese() {
   if (!stato.movimenti.length) return benvenuto();
-  const mesi = A.mesi.filter(r => r.spese > 0 || r.entrate > 0);
+  const mesi = A.mesi.filter(r => r.spese > 0 || r.entrate > 0 || r.daIntesa > 0);
   if (!mesi.length) return scheda('Spese', '<p>Nessuna spesa trovata.</p>');
   const k = meseScelto && mesi.some(r => r.mese === meseScelto) ? meseScelto : mesi[mesi.length - 1].mese;
   const r = mesi.find(x => x.mese === k);
@@ -204,9 +295,10 @@ function pSpese() {
   return scheda('Spese', `
       <label class="scegli-mese">Mese <select data-az-change="mese">${mesi.map(x => `<option value="${x.mese}" ${x.mese === k ? 'selected' : ''}>${nomeMese(x.mese)}</option>`).join('')}</select></label>
       <p class="numerone">${euro(r.spese, true)}<small> spesi</small></p>
-      <p class="piccolo">${mediaTot ? `Di solito ${euro(mediaTot, true)} al mese. ` : ''}Entrate ${euro(r.entrate, true)}${r.investito ? ` · investiti ${euro(r.investito, true)}` : ''}</p>
+      <p class="piccolo">${mediaTot ? `Di solito ${euro(mediaTot, true)} al mese. ` : ''}${k < M.mese(M.INIZIO_STIPENDIO) ? `Da Intesa ${euro(r.daIntesa, true)} (non è un\'entrata)` : `Entrate ${euro(r.entrate, true)}`}${r.investito ? ` · investiti ${euro(r.investito, true)}` : ''}</p>
       <div class="categorie">${barre}</div>
       <p class="nota">Tocca una categoria per vedere solo quelle spese.</p>`) +
+    periodi() +
     scheda('Spese per mese', colonne(ultimi12.map(x => ({ e: nomeMese(x.mese), ec: nomeMese(x.mese, true).split(' ')[0], v: x.spese, classe: x.mese === k ? 's3' : 's1' })), { fmt: (v, p) => euro(v, !p) })) +
     scheda('Spese fisse e abbonamenti', fissi.length ? `
       <p class="piccolo">Trovati da soli nell'estratto conto: <b>${euro(totFisseMese)} al mese</b> (${euro(totFisseMese * 12, true)} all'anno).</p>
@@ -296,13 +388,14 @@ function pObiettivi() {
   const ha = stato.movimenti.length > 0;
   const media = A.mesiCompleti.length;
   const entrate = A.stip ? A.stip.importo : A.entrateMedie;
+  const senzaEntrate = !A.stip && !A.entrateNote;
   const avanzo = entrate - A.speseMedie;
   const mesetipo = ha && media ? scheda('Il tuo mese tipo', `
     <p class="piccolo">Media degli ultimi ${media} mesi completi.</p>
-    ${riga(A.stip ? 'Stipendio' : 'Entrate', euro(entrate, true))}
+    ${senzaEntrate ? '<p class="nota">Lo stipendio fino a ottobre 2026 arrivava su Intesa: qui ci sono solo le spese. Entrate e avanzo compariranno con i mesi da novembre 2026.</p>' : riga(A.stip ? 'Stipendio' : 'Entrate', euro(entrate, true))}
     ${riga('Spese fisse e abbonamenti', euro(A.fisseMese, true))}
     ${riga('Altre spese', euro(A.variabiliMedie, true))}
-    ${riga(avanzo >= 0 ? 'Ti avanza' : 'Ti manca', euro(Math.abs(avanzo), true), 'totale')}
+    ${senzaEntrate ? riga('Spese in un mese tipo', euro(A.speseMedie, true), 'totale') : riga(avanzo >= 0 ? 'Ti avanza' : 'Ti manca', euro(Math.abs(avanzo), true), 'totale')}
     ${A.investMedio > 0 ? `<p class="nota">Di questo, in media metti ${euro(A.investMedio, true)} al mese negli investimenti.</p>` : ''}
     ${entrate > 0 ? `<h3>Regola semplice 50/30/20</h3>
     <p class="piccolo">Un modo diffuso per dividere lo stipendio: 50% cose necessarie, 30% cose che ti piacciono, 20% risparmio.</p>
@@ -363,9 +456,10 @@ function pDati() {
       ${stato.demo ? '<button class="btn" data-az="togli-finti">Togli i dati finti</button>' : (stato.file.length || stato.movimenti.length ? '' : `<button class="btn" data-az="finti">Prova con dati finti</button>`)}`);
   return carica +
     voce('file', 'File caricati', files) +
+    (stato.file.some(f => f.controllo) ? voce('controllo', 'Controllo cifre', stato.file.filter(f => f.controllo).map(f => riquadroControllo(f.nome, f.controllo)).join('')) : '') +
     voce('stipendio', 'Stipendio', A.stip && A.stip.trovato
       ? `<p>Trovato da solo: <b>${esc(A.stip.nome)}</b>, circa ${euro(A.stip.importo)} verso il giorno ${A.stip.giorno} di ogni mese (${A.stip.volte} volte).</p>`
-      : `<p>Non ancora trovato (servono 2 mesi con lo stipendio). Puoi scriverlo tu, finché non lo trovo da solo.</p>
+      : `<p>Non ancora trovato (lo cerco da novembre 2026 e servono 2 mesi con lo stipendio). Puoi scriverlo tu, finché non lo trovo da solo.</p>
         <form data-form="stipendio" class="form griglia2"><label>Quanto (€)<input name="importo" inputmode="decimal" value="${imp.stipendioImporto || ''}"></label>
         <label>Che giorno del mese<input name="giorno" inputmode="numeric" value="${imp.stipendioGiorno || ''}"></label><button class="btn">Salva</button></form>`) +
     voce('copia', 'Copia di sicurezza', `<p class="piccolo">I dati stanno solo in questo browser: se li cancelli o cambi telefono si perdono (basta ricaricare gli estratti). Puoi salvarne una copia in un file.</p>
@@ -455,6 +549,8 @@ async function importa(files) {
     <button class="btn" data-az="interrompi">Interrompi</button>`);
   const prima = JSON.stringify(stato);
   const risultati = []; const errori = [];
+  // per scoprire righe già entrate con un altro file (non le letture vecchie, che vengono sostituite)
+  const giaSalvati = stato.demo ? [] : stato.movimenti.filter(m => (m.fonte === 'pdf' || m.fonte === 'csv') && (m.lv || 0) >= LETTORE);
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     const progresso = p => {
@@ -472,7 +568,9 @@ async function importa(files) {
         ...(info.scartate || [])
       ];
       const buoni = movs.filter(m => !m.dubbio && m.importo != null);
-      risultati.push({ nome: f.name || 'file', buoni, dubbi, info });
+      const controllo = controllaCifre(movs, info, giaSalvati);
+      giaSalvati.push(...buoni);
+      risultati.push({ nome: f.name || 'file', buoni, dubbi, info, controllo });
     } catch (e) { errori.push({ nome: f.name || 'file', msg: messaggioErrore(e), codice: e && e.codice }); }
     await new Promise(r => setTimeout(r, 0));
   }
@@ -512,6 +610,7 @@ function schermataSospeso() {
     <h2>I conti non tornano: non ho ancora salvato niente</h2>
     <p class="grande-riga">Ho letto <b>${sicure + dubbi.filter(d => d.importo != null).length} movimenti</b>, ma <b>${dubbi.length} ${dubbi.length === 1 ? 'riga non mi convince' : 'righe non mi convincono'}</b>. Preferisco dirtelo invece di salvare cifre che potrebbero essere sbagliate.</p>
     ${risultati.map(r => bloccoConti(r)).join('')}
+    ${risultati.map(r => riquadroControllo(risultati.length > 1 ? r.nome : '', r.controllo)).join('')}
     <div class="esito-dubbio"><b>Cosa non ho letto bene</b><ul class="punti">${nonLetto(risultati, errori).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>
     ${dubbi.length ? `<h3>Le righe sospette</h3>${elencoDubbi(dubbi)}` : ''}
     <p class="nota">Se salvi solo le righe sicure, i totali saranno un po' più bassi o più alti del vero della differenza qui sopra. Se invece non salvi niente puoi provare con un estratto più corto (un anno per volta) o con il file CSV.</p>
@@ -525,7 +624,7 @@ function salvaRisultati(risultati, errori, prima) {
   inSospeso = null;
   ultimoPrima = prima;
   const cid = 'c' + Date.now().toString(36);
-  if (stato.demo) { stato.movimenti = []; stato.file = []; stato.demo = false; }
+  if (stato.demo) { const s = vuotoConRisposte(stato); Object.assign(stato, { movimenti: [], file: [], regole: s.regole, regoleEntrate: s.regoleEntrate, demo: false }); delete stato.regolePrima; }
   const idsPrima = new Set(stato.movimenti.map(m => m.id));
   // movimenti letti da una versione precedente del lettore nello stesso periodo: si rileggono (altrimenti restano doppioni o cifre sbagliate)
   let sostituiti = 0;
@@ -551,7 +650,7 @@ function salvaRisultati(risultati, errori, prima) {
       const { dubbio, pagina, ...pulito } = m; // si tiene solo ciò che serve
       stato.movimenti.push({ ...pulito, ord: ordBase + m.ord, lv: LETTORE, cid });
     }
-    if (r.buoni.length) stato.file.push({ nome: r.nome, da: r.da, a: r.a, n: r.buoni.length, il: new Date().toISOString(), cid });
+    if (r.buoni.length) stato.file.push({ nome: r.nome, da: r.da, a: r.a, n: r.buoni.length, il: new Date().toISOString(), cid, controllo: r.controllo });
   }
   if (!salva()) {
     // memoria del telefono piena: si torna indietro, senza lasciare mezzi dati
@@ -580,9 +679,12 @@ function salvaRisultati(risultati, errori, prima) {
     <p class="nota">${risultati.filter(r => r.buoni.length).map(r => esc(r.nome)).join(', ')} — il file non è stato salvato né mandato da nessuna parte.</p>
     ${verificati ? `<p class="esito-ok">Controllo fatto: ogni importo torna con il saldo scritto nell'estratto.</p>` : ''}
     ${risultati.map(r => r.buoni.length ? bloccoConti(r) : '').join('')}
+    ${risultati.map(r => r.buoni.length ? riquadroControllo(risultati.length > 1 ? r.nome : '', r.controllo) : '').join('')}
     ${!verificati && !dubbi.length && !avvisi.length ? `<p class="nota">Non ho potuto controllare tutti gli importi con i saldi del file: dai un'occhiata ai totali qui sotto.</p>` : ''}
     <h3>Anno per anno</h3>
     ${tabellaAnni(tutti)}
+    ${notaIntesa(cid)}
+    ${A.domande.length ? `<p><a class="btn" href="#domande" data-az="chiudi-conferma">${A.domande.length === 1 ? 'Ho 1 domanda' : 'Ho ' + A.domande.length + ' domande'} sulle categorie</a></p>` : ''}
     <h3>Cosa non ho letto</h3>
     ${mancante.length ? `<div class="esito-dubbio"><ul class="punti">${mancante.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '<p class="esito-ok">Niente: ho letto tutte le righe e non ci sono avvisi.</p>'}
     ${avvisi.map(t => `<p class="esito-dubbio">${esc(t)}</p>`).join('')}
@@ -595,6 +697,10 @@ function salvaRisultati(risultati, errori, prima) {
       <button class="btn pri grande" data-az="chiudi-conferma">Va bene</button>
       <button class="btn" data-az="annulla-caricamento">Annulla questo caricamento</button>
     </div>`);
+}
+function notaIntesa(cid) {
+  const l = stato.movimenti.filter(m => m.cid === cid && m.gruppo === 'trasferimento');
+  return l.length ? `<p class="privacy">Nelle entrate qui sopra ci sono <b>${preciso(l.reduce((s, m) => s + m.importo, 0))}</b> di bonifici da Intesa (${l.length}): sono soldi tuoi spostati, <b>non stipendio</b>, e non contano nei calcoli.</p>` : '';
 }
 function messaggioErrore(e) {
   const m = String((e && e.message) || e || ''), n = (e && e.name) || '';
@@ -615,7 +721,8 @@ function annullaCaricamento() {
 function caricaFinti() {
   const ieri = M.piuGiorni(M.oggiISO(), -1);
   const lista = estrattoFinto(ieri, 12).map((m, i) => ({ ...m, id: 'finto-' + i, ord: i, fonte: 'finto' }));
-  stato = Object.assign(vuoto(), { movimenti: lista, demo: true, file: [{ nome: 'Estratto conto FINTO', da: lista[0].data, a: lista[lista.length - 1].data, n: lista.length, il: new Date().toISOString() }] });
+  const r = vuotoConRisposte(stato);
+  stato = Object.assign(r, { regolePrima: { regole: { ...r.regole }, regoleEntrate: { ...r.regoleEntrate } }, movimenti: lista, demo: true, file: [{ nome: 'Estratto conto FINTO', da: lista[0].data, a: lista[lista.length - 1].data, n: lista.length, il: new Date().toISOString() }] });
   salva(); location.hash = '#oggi'; disegna(); avviso('Caricati 12 mesi di dati FINTI per provare.');
 }
 
@@ -630,7 +737,11 @@ document.addEventListener('click', e => {
   else if (az === 'annulla-caricamento') annullaCaricamento();
   else if (az === 'togli-file') { if (confirm('Tolgo da Soldi i movimenti di questo file? (Il file originale non viene toccato.)')) { const c = b.dataset.cid; stato.movimenti = stato.movimenti.filter(m => m.cid !== c); stato.file = stato.file.filter(f => f.cid !== c); salva(); disegna(); avviso('Movimenti di quel file tolti.'); } }
   else if (az === 'finti') caricaFinti();
-  else if (az === 'togli-finti') { if (confirm('Tolgo i dati finti?')) { stato = vuoto(); salva(); disegna(); } }
+  else if (az === 'rispondi') rispondi(b.dataset.id, b.dataset.catR);
+  else if (az === 'dopo') { rimandate.delete(b.dataset.id); rimandate.add(b.dataset.id); disegna(); }
+  else if (az === 'annulla-risposta') annullaRisposta();
+  else if (az === 'dimentica') dimentica(b.dataset.chiave, b.dataset.verso);
+  else if (az === 'togli-finti') { if (confirm('Tolgo i dati finti?')) { stato = vuotoConRisposte(stato); ultimaRisposta = null; salva(); disegna(); } }
   else if (az === 'filtro') { filtroCat = b.dataset.catF === filtroCat ? '' : b.dataset.catF; disegna(); }
   else if (az === 'togli') { stato.movimenti = stato.movimenti.filter(m => m.id !== b.dataset.id); salva(); disegna(); }
   else if (az === 'togli-obiettivo') { stato.obiettivi = stato.obiettivi.filter(o => o.id !== b.dataset.id); salva(); disegna(); }
@@ -639,7 +750,7 @@ document.addEventListener('click', e => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `soldi-copia-${M.oggiISO()}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } else if (az === 'cancella') {
-    if (confirm('Cancello tutti i dati di questa app da questo telefono? (Gli estratti conto originali non vengono toccati.)')) { stato = vuoto(); salva(); try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} location.hash = '#oggi'; disegna(); avviso('Dati cancellati.'); }
+    if (confirm('Cancello tutti i dati di questa app da questo telefono? Restano solo le risposte sulle categorie. (Gli estratti conto originali non vengono toccati.)')) { stato = vuotoConRisposte(stato); ultimaRisposta = null; salva(); try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} location.hash = '#oggi'; disegna(); avviso('Dati cancellati.'); }
   } else if (az === 'chiedi-claude') chiediConsiglio();
   else if (az === 'togli-chiave') { try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} disegna(); avviso('Chiave tolta da questo telefono.'); }
   else if (az === 'copia-domanda') {
@@ -657,6 +768,7 @@ document.addEventListener('change', async e => {
   else if (t.matches('select[data-cat]')) {
     const m = stato.movimenti.find(x => x.id === t.dataset.cat); if (!m) return;
     const k = M.chiaveEsercente(m.descr);
+    if (t.value === M.DA_CONTROLLARE) return;
     stato.regole[k] = t.value; m.catManuale = t.value;
     const altri = stato.movimenti.filter(x => x !== m && !x.catManuale && M.chiaveEsercente(x.descr) === k).length;
     salva(); disegna(); avviso(`Ok: «${M.nomeBello(m.descr)}» va in ${t.value}${altri ? ` (anche le altre ${altri})` : ''}.`);

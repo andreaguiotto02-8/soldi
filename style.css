@@ -323,7 +323,9 @@ nav.barra .tab{position:relative}
 nav.barra .tab .num{position:absolute;top:3px;left:calc(50% + 6px);margin:0}
 .domanda-nome{font-size:1.3em;font-weight:800;overflow-wrap:anywhere}
 .scelte{display:grid;grid-template-columns:1fr 1fr;gap:.45em;margin:.5em 0}
-.scelte .btn{margin:0}
+.scelte .btn{margin:0;overflow-wrap:anywhere}
+.form.scrivi{margin:.7em 0}
+.dubbio-testo p{margin:.1em 0 .3em}
 ol.punti{list-style:decimal;padding-left:1.4em}
 /* controllo cifre */
 .controllo{background:var(--pan2);border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:var(--r-s);padding:.6em .8em;margin:.6em 0}

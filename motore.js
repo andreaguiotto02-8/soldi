@@ -7,6 +7,11 @@ export const CATEGORIE = [
   'Acquisti', 'Abbigliamento', 'Salute', 'Sport', 'Svago e viaggi', 'Cura personale',
   'Contanti', 'Bonifici inviati', 'Tasse e commissioni', 'Altro'
 ];
+export const DA_CONTROLLARE = 'Da controllare'; // categoria provvisoria finché Otto non risponde (o per sempre: nulla si blocca)
+export const DA_INTESA = 'Trasferimento da Intesa'; // soldi propri che passano da un conto all'altro: né entrata né risparmio
+export const INIZIO_STIPENDIO = '2026-11-01'; // prima di questa data lo stipendio arrivava su Intesa
+const RX_BONIFICO = /bonifico|trasferimento|transfer|überweisung|sepa|inbound|incoming/i;
+const RX_INTESA = /\bintesa\b|sanpaolo|san paolo/i;
 export const CAT_ENTRATE = ['Stipendio', 'Entrate varie', 'Rimborsi', 'Interessi e dividendi'];
 
 // Parole chiave -> categoria (l'ordine conta: la prima che combacia vince).
@@ -65,36 +70,78 @@ export function nomeBello(descr) {
 }
 
 // ---------- classificazione ----------
-export function classifica(m, regole) {
+// Ordine delle regole (è lo stesso spiegato nella scheda «Come decido la categoria» dentro l'app).
+// m.incerto = true: l'app non è sicura e può fare una domanda. m.perche = il motivo, in parole semplici.
+// daIntesa = nomi (chiavi) dei bonifici in entrata che si ripetono ogni mese prima di INIZIO_STIPENDIO.
+export function classifica(m, regole, regoleEntrate, daIntesa) {
   const testo = (m.tipo || '') + ' ' + (m.descr || '');
   const isin = (testo.match(RX_ISIN) || [])[1] || null;
+  const k = chiaveEsercente(m.descr);
+  const prima = m.data < INIZIO_STIPENDIO;
+  const esci = (gruppo, cat, perche, incerto = false) => { m.gruppo = gruppo; m.cat = cat; m.perche = perche; m.incerto = incerto; return m; };
   m.isin = isin;
-  if (RX_INVEST.test(testo) && (isin || /piano d|savings.?plan|sparplan|\btrade\b|commercio|handel|saveback|round.?up|arrotond|crypto|bitcoin/i.test(testo)) && !/carta|card|karte/i.test(m.tipo || '')) {
-    m.gruppo = 'investimento'; m.cat = 'Investimenti'; return m;
+  const sceltaEntrata = m.importo > 0 ? (m.catManuale || (regoleEntrate && regoleEntrate[k]) || null) : null;
+  const eBonificoEntrata = m.importo > 0 && !isin && RX_BONIFICO.test(testo) && !/carta|card|karte/i.test(m.tipo || '') && !RX_RENDITA.test(testo);
+  // bonifico dal proprio conto Intesa: si guarda prima di tutto (la causale può contenere «Trade Republic»)
+  if (prima && eBonificoEntrata && !sceltaEntrata && RX_INTESA.test(testo)) return esci('trasferimento', DA_INTESA, 'bonifico dal tuo conto Intesa');
+  const senzaNomeBanca = testo.replace(/trade\s*republic/ig, ' ');
+  if (RX_INVEST.test(senzaNomeBanca) && (isin || /piano d|savings.?plan|sparplan|\btrade\b|commercio|handel|saveback|round.?up|arrotond|crypto|bitcoin/i.test(senzaNomeBanca)) && !/carta|card|karte/i.test(m.tipo || '')) {
+    return esci('investimento', 'Investimenti', 'acquisto, vendita o piano di accumulo');
   }
   if (m.importo > 0) {
-    m.gruppo = 'entrata';
-    if (RX_RENDITA.test(testo)) m.cat = 'Interessi e dividendi';
-    else if (/carta|card|karte|rimbors|refund|storno/i.test(testo)) m.cat = 'Rimborsi';
-    else m.cat = 'Entrate varie';
-    if (m.catManuale && CAT_ENTRATE.includes(m.catManuale)) m.cat = m.catManuale;
-    return m;
+    if (sceltaEntrata === DA_INTESA && prima) return esci('trasferimento', DA_INTESA, 'lo hai detto tu');
+    if (sceltaEntrata && CAT_ENTRATE.includes(sceltaEntrata) && !(prima && sceltaEntrata === 'Stipendio')) return esci('entrata', sceltaEntrata, 'lo hai detto tu');
+    if (RX_RENDITA.test(testo)) return esci('entrata', 'Interessi e dividendi', 'è scritto che sono interessi, dividendi o un premio');
+    if (/carta|card|karte|rimbors|refund|storno/i.test(testo)) return esci('entrata', 'Rimborsi', 'soldi tornati sulla carta o rimborso');
+    if (prima && eBonificoEntrata && daIntesa && daIntesa.has(k)) return esci('trasferimento', DA_INTESA, 'bonifico che si ripete ogni mese prima di novembre 2026', true);
+    // da novembre 2026 un bonifico che si ripete può essere lo stipendio: lo decide analizza()
+    return esci('entrata', 'Entrate varie', 'bonifico o entrata che non riconosco', true);
   }
   m.gruppo = 'spesa';
-  if (m.catManuale) { m.cat = m.catManuale; return m; }
-  const k = chiaveEsercente(m.descr);
-  if (regole && regole[k]) { m.cat = regole[k]; return m; }
-  if (RX_TASSE.test(testo) && !/carta|card/i.test(m.tipo || '')) { m.cat = 'Tasse e commissioni'; return m; }
-  for (const [cat, rx] of RX_PAROLE) if (rx.test(m.descr || '') || (cat === 'Contanti' && rx.test(testo))) { m.cat = cat; return m; }
-  if (/bonifico|trasferimento|transfer|überweisung|sepa/i.test(m.tipo || '')) { m.cat = 'Bonifici inviati'; return m; }
-  m.cat = 'Altro'; return m;
+  if (m.catManuale) return esci('spesa', m.catManuale, 'lo hai scelto tu per questo movimento');
+  if (regole && regole[k]) return esci('spesa', regole[k], 'lo hai detto tu per questo nome');
+  if (RX_TASSE.test(testo) && !/carta|card/i.test(m.tipo || '')) return esci('spesa', 'Tasse e commissioni', 'è scritto che è una tassa o commissione');
+  for (const [cat, rx] of RX_PAROLE) {
+    const trovata = (m.descr || '').match(rx) || (cat === 'Contanti' ? testo.match(rx) : null);
+    if (trovata) return esci('spesa', cat, `il nome contiene «${trovata[2].toLowerCase()}»`);
+  }
+  return esci('spesa', DA_CONTROLLARE, RX_BONIFICO.test(m.tipo || '') ? 'bonifico inviato: non so a cosa serve' : 'nome che non conosco', true);
+}
+
+// Prima di novembre 2026: i bonifici in entrata che si ripetono (almeno 2 mesi, almeno 200 €) vengono da Intesa.
+export function bonificiRicorrenti(movs) {
+  const g = new Map();
+  for (const m of movs) {
+    const testo = (m.tipo || '') + ' ' + (m.descr || '');
+    if (m.data >= INIZIO_STIPENDIO || m.importo < 200 || m.fonte === 'manuale' || !RX_BONIFICO.test(testo) || RX_RENDITA.test(testo) || /carta|card|rimbors|refund|storno/i.test(testo)) continue;
+    const k = chiaveEsercente(m.descr); if (!g.has(k)) g.set(k, new Set()); g.get(k).add(mese(m.data));
+  }
+  return new Set([...g].filter(([, mesi]) => mesi.size >= 2).map(([k]) => k));
+}
+
+// ---------- domande ----------
+// Una domanda per nome (mai una per movimento). Le cifre minuscole viste una volta sola non valgono una domanda.
+export function domande(movs) {
+  const g = new Map();
+  for (const m of movs) {
+    if (!m.incerto || m.fonte === 'manuale' || m.catManuale) continue;
+    const verso = m.importo > 0 ? 'entrata' : 'spesa';
+    const k = chiaveEsercente(m.descr), id = verso + '|' + k;
+    if (!g.has(id)) g.set(id, { id, chiave: k, verso, movs: [] });
+    g.get(id).movs.push(m);
+  }
+  return [...g.values()].map(d => {
+    const l = d.movs.sort((a, b) => a.data < b.data ? -1 : 1), u = l[l.length - 1];
+    return { ...d, nome: nomeBello(u.descr), n: l.length, totale: somma(l.map(m => Math.abs(m.importo))), da: l[0].data, a: u.data, attuale: u.cat, perche: u.perche,
+      puoIntesa: l[0].data < INIZIO_STIPENDIO, puoStipendio: u.data >= INIZIO_STIPENDIO };
+  }).filter(d => d.n > 1 || d.totale >= 10).sort((a, b) => b.totale - a.totale);
 }
 
 // ---------- stipendio ----------
 export function trovaStipendio(movs, imp) {
   const gruppi = new Map();
   for (const m of movs) {
-    if (m.gruppo !== 'entrata' || m.importo < 400 || m.cat === 'Interessi e dividendi' || m.cat === 'Rimborsi') continue;
+    if (m.gruppo !== 'entrata' || m.data < INIZIO_STIPENDIO || m.importo < 400 || m.cat === 'Interessi e dividendi' || m.cat === 'Rimborsi') continue;
     const k = chiaveEsercente(m.descr); if (!gruppi.has(k)) gruppi.set(k, []); gruppi.get(k).push(m);
   }
   let migliore = null;
@@ -148,7 +195,7 @@ export function trovaFisse(movs, fineDati) {
     const lista = [...lista0].sort((a, b) => a.data < b.data ? -1 : 1);
     const importi = lista.map(m => -m.importo);
     const med = mediana(importi);
-    const tolleranza = ['Casa e bollette', 'Bonifici inviati'].includes(lista[0].cat) ? 0.35 : 0.2;
+    const tolleranza = ['Casa e bollette', 'Bonifici inviati'].includes(lista[0].cat) || RX_BONIFICO.test(lista[0].tipo || '') ? 0.35 : 0.2;
     const ultimi = lista.slice(-6);
     if (ultimi.some(m => Math.abs(-m.importo - mediana(ultimi.map(x => -x.importo))) > mediana(ultimi.map(x => -x.importo)) * tolleranza)) continue;
     const intervalli = []; for (let i = 1; i < ultimi.length; i++) intervalli.push(giorniTra(ultimi[i - 1].data, ultimi[i].data));
@@ -201,7 +248,7 @@ export function speseInsolite(movs, fineDati, giorni = 30, chiaviFisse = new Set
     const med = mediana(simili);
     const nuovo = viste.get(chiaveEsercente(m.descr)) === m.data && spese.some(x => x.data < piuGiorni(m.data, -60));
     let motivo = null;
-    if (simili.length >= 4 && imp >= 40 && imp > med * 3) motivo = `${Math.round(imp / med)} volte più del solito per ${m.cat.toLowerCase()}`;
+    if (m.cat !== DA_CONTROLLARE && simili.length >= 4 && imp >= 40 && imp > med * 3) motivo = `${Math.round(imp / med)} volte più del solito per ${m.cat.toLowerCase()}`;
     else if (nuovo && imp >= 150) motivo = 'spesa grande da un posto nuovo';
     if (motivo) out.push({ m, motivo });
   }
@@ -269,11 +316,12 @@ export function perMese(movs) {
   const mesi = new Map();
   for (const m of movs) {
     const k = mese(m.data);
-    if (!mesi.has(k)) mesi.set(k, { mese: k, entrate: 0, stipendio: 0, spese: 0, investito: 0, cat: {} });
+    if (!mesi.has(k)) mesi.set(k, { mese: k, daIntesa: 0, entrate: 0, stipendio: 0, spese: 0, investito: 0, cat: {} });
     const r = mesi.get(k);
     if (m.gruppo === 'spesa') { r.spese += -m.importo; r.cat[m.cat] = (r.cat[m.cat] || 0) - m.importo; }
     else if (m.gruppo === 'entrata') { r.entrate += m.importo; if (m.cat === 'Stipendio') r.stipendio += m.importo; }
     else if (m.gruppo === 'investimento') r.investito += -m.importo;
+    else if (m.gruppo === 'trasferimento') r.daIntesa += m.importo;
   }
   return [...mesi.values()].sort((a, b) => a.mese < b.mese ? -1 : 1);
 }
@@ -281,9 +329,10 @@ export function perMese(movs) {
 // ---------- analisi completa ----------
 export function analizza(stato, oggi = oggiISO()) {
   const movs = stato.movimenti;
-  for (const m of movs) classifica(m, stato.regole);
+  const daIntesa = bonificiRicorrenti(movs);
+  for (const m of movs) classifica(m, stato.regole, stato.regoleEntrate, daIntesa);
   const stip = trovaStipendio(movs, stato.impostazioni);
-  if (stip && stip.trovato) for (const m of movs) if (m.gruppo === 'entrata' && chiaveEsercente(m.descr) === stip.chiave && Math.abs(m.importo - stip.importo) <= stip.importo * 0.3 && !m.catManuale) m.cat = 'Stipendio';
+  if (stip && stip.trovato) for (const m of movs) if (m.gruppo === 'entrata' && chiaveEsercente(m.descr) === stip.chiave && Math.abs(m.importo - stip.importo) <= stip.importo * 0.3 && m.data >= INIZIO_STIPENDIO && !m.catManuale && !(stato.regoleEntrate || {})[stip.chiave]) { m.cat = 'Stipendio'; m.incerto = false; m.perche = 'si ripete ogni mese: è lo stipendio'; }
   movs.sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : (a.ord || 0) - (b.ord || 0));
   const reali = movs.filter(m => m.fonte !== 'manuale');
   const fineDati = reali.length ? reali[reali.length - 1].data : null;
@@ -317,7 +366,10 @@ export function analizza(stato, oggi = oggiISO()) {
   const mesiCompleti = mesi.filter(r => r.mese < meseOggi && (!inizioDati || r.mese > mese(inizioDati)) && (!fineDati || r.mese < mese(fineDati) || fineDati >= piuGiorni(piuMesi(r.mese + '-01', 1, 1), -3))).slice(-6);
   const fisseMese = somma(fisse.map(f => f.importo / f.mesiPasso));
   const speseMedie = mesiCompleti.length ? somma(mesiCompleti.map(r => r.spese)) / mesiCompleti.length : 0;
-  const entrateMedie = mesiCompleti.length ? somma(mesiCompleti.map(r => r.entrate)) / mesiCompleti.length : 0;
+  // le entrate si contano solo da novembre 2026: prima lo stipendio non passava da qui
+  const mesiEntrate = mesiCompleti.filter(r => r.mese >= mese(INIZIO_STIPENDIO));
+  const entrateMedie = mesiEntrate.length ? somma(mesiEntrate.map(r => r.entrate)) / mesiEntrate.length : 0;
+  const entrateNote = mesiEntrate.length > 0;
   const investMedio = mesiCompleti.length ? somma(mesiCompleti.map(r => r.investito)) / mesiCompleti.length : 0;
   const variabiliMedie = Math.max(0, speseMedie - fisseMese);
 
@@ -339,7 +391,7 @@ export function analizza(stato, oggi = oggiISO()) {
 
   return { movs, stip, fisse, mesi, inv, saldo, saldoNota, saldoEstratto, dataSaldo, fineDati, inizioDati, inizioCiclo, fineCiclo, giorniRimasti, lungCiclo,
     fisseMese, speseMedie, entrateMedie, investMedio, variabiliMedie, risparmioMese, risparmioSuggerito, messoDaParte, risparmioMancante,
-    scadenze, fisseDaPagare, perGiorno, liberi, spesoOggi, spesoCiclo, mesiCompleti, oggi };
+    scadenze, fisseDaPagare, perGiorno, liberi, spesoOggi, spesoCiclo, mesiCompleti, entrateNote, domande: domande(reali), oggi };
 }
 
 // ---------- avvisi di oggi ----------
@@ -363,7 +415,7 @@ export function avvisiDiOggi(A, stato) {
           `3) il resto sono circa ${euro(resto / (A.lungCiclo / 7))} a settimana. Nei primi giorni vai piano: è lì che il mese si decide.` });
     }
   } else if (!A.stip) {
-    out.push({ liv: 'info', titolo: 'Stipendio non ancora trovato', testo: 'Quando arriverà su Trade Republic e caricherai l\'estratto conto, l\'app lo riconoscerà da sola (servono 2 mesi). Se vuoi, puoi scriverlo subito in Dati.' });
+    out.push({ liv: 'info', titolo: 'Stipendio non ancora trovato', testo: 'Lo cerco da novembre 2026 (prima arrivava su Intesa). Quando arriverà su Trade Republic e caricherai l\'estratto conto, l\'app lo riconoscerà da sola (servono 2 mesi). Se vuoi, puoi scriverlo subito in Dati.' });
   }
 
   // ritmo di spesa nel ciclo

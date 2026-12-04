@@ -23,7 +23,7 @@ export function totaliPerConsigli(A, stato) {
   const obiettivi = (stato.obiettivi || []);
   return {
     mesiDiDati: A.mesiCompleti.length,
-    entrateMese: tondo(A.stip ? A.stip.importo : A.entrateMedie),
+    entrateMese: A.stip ? tondo(A.stip.importo) : A.entrateNote ? tondo(A.entrateMedie) : null,
     speseMese: tondo(A.speseMedie),
     fisseMese: tondo(A.fisseMese),
     risparmioMese: tondo(A.risparmioMese),
@@ -44,7 +44,7 @@ export function totaliPerConsigli(A, stato) {
 export function testoDomanda(t) {
   const r = [];
   r.push(`Ho ${t.mesiDiDati} mesi di dati. Cifre arrotondate, al mese in media:`);
-  r.push(`- entrate: ${e(t.entrateMese)}`);
+  r.push(`- entrate: ${t.entrateMese == null ? 'non ancora note (lo stipendio arrivava su un altro conto)' : e(t.entrateMese)}`);
   r.push(`- spese: ${e(t.speseMese)} (di cui fisse e abbonamenti: ${e(t.fisseMese)})`);
   r.push(`- metto negli investimenti: ${e(t.investitoMese)} (piani di accumulo automatici: ${e(t.pianiMese)})`);
   r.push(`- risparmio che mi sono dato come obiettivo: ${e(t.risparmioMese)}`);

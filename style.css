@@ -335,3 +335,14 @@ ol.punti{list-style:decimal;padding-left:1.4em}
 .controllo li.guarda i{color:var(--ye)}.controllo li.nonposso i{color:var(--bl)}
 
 .posizioni .peso{height:6px;background:var(--pan2);border-radius:3px;overflow:hidden}.posizioni .peso i{display:block;height:100%;background:var(--bl)}
+
+/* Impara */
+ul.lezioni{list-style:none;margin:0;padding:0}
+ul.lezioni button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;color:var(--tx);min-height:var(--tap);padding:.4em 0}
+ul.lezioni i{font-style:normal;color:var(--ac)}
+.quiz .scelte{display:flex;flex-direction:column;gap:6px}
+.glossario dt{font-weight:700;margin-top:.6em}
+.glossario dd{margin:0;color:var(--mu);font-size:.92em}
+.cerca{display:flex;flex-direction:column;gap:4px}
+/* sette voci nella barra in basso: ci devono stare anche su un telefono stretto */
+nav.barra .tab{flex:1 1 auto;min-width:0;padding-left:0;padding-right:0;font-size:10px;letter-spacing:-.01em}

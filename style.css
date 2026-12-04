@@ -351,3 +351,22 @@ ul.lezioni i{font-style:normal;color:var(--ac)}
 .cerca{display:flex;flex-direction:column;gap:4px}
 /* sette voci nella barra in basso: ci devono stare anche su un telefono stretto */
 nav.barra .tab{flex:1 1 auto;min-width:0;padding-left:0;padding-right:0;font-size:10px;letter-spacing:-.01em}
+
+/* budget */
+ul.budget{list-style:none;margin:0;padding:0}
+ul.budget li{border-bottom:1px solid var(--line);padding:.65em 0}
+ul.budget .testa{display:flex;justify-content:space-between;gap:.6em;align-items:baseline}
+ul.budget .testa small{color:var(--mu);white-space:nowrap}
+ul.budget .importo{display:grid;grid-template-columns:var(--tap) 1fr var(--tap);gap:.4em;margin:.35em 0}
+ul.budget .importo .btn{margin:0;padding:0;font-size:1.3em}
+ul.budget .importo input{width:100%;min-width:0;box-sizing:border-box;text-align:center;font-variant-numeric:tabular-nums;margin:0}
+.traccia.bud{display:block;height:8px;background:var(--track);border-radius:var(--r-xs);overflow:hidden}
+.traccia.bud span{display:block;height:100%;background:var(--bl)}
+.traccia.bud.quasi span{background:var(--ye)}.traccia.bud.pieno span{background:var(--ac)}
+ul.budget .stato{color:var(--mu)}
+ul.budget .stato.quasi,.avv-budget.quasi{color:var(--ye)}
+ul.budget .stato.pieno,.avv-budget.pieno{color:var(--ac)}
+.scelte.modi{grid-template-columns:1fr}
+tr.adesso td{font-weight:800}
+td small{display:block;color:var(--mu);font-size:.75em}
+.stip-letto{margin:.4em 0}

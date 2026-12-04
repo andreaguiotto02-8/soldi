@@ -7,11 +7,12 @@ import { controllaCifre } from './controllo.js';
 import { leggiFile, SOGLIA_IMPORTO, COME_DIVIDERE } from './lettori.js';
 import { estrattoFinto } from './finti.js';
 import { NOMI_GENERE } from './trcsv.js';
+import { portafoglio, cosaNoto } from './portafoglio.js';
 import { linee, colonne, attivaGrafici } from './grafici.js';
 import { interpreta, categoriePer } from './testo.js';
 import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from './consigli.js';
 
-export const VERSIONE = '1.8.0';
+export const VERSIONE = '1.9.0';
 const LETTORE = 3; // versione del lettore: i movimenti letti da versioni precedenti vengono sostituiti quando si ricarica lo stesso periodo
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
@@ -374,33 +375,61 @@ function pSpese() {
 }
 
 // ---------- INVESTIMENTI ----------
+const NON_CONSULENTE = 'Soldi mostra i numeri, non è un consulente finanziario.';
+const quando = il => !il ? 'in una data che non so' : `il ${dataLunga(il.slice(0, 10))}${il.length > 10 ? ' alle ' + new Date(il).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : ''}`;
+const conSegno = n => (n > 0.004 ? '+' : '') + euro(n);
+const colore = n => n >= 0 ? 'verde' : 'rosso';
+const percentoTesto = p => (p > 0 ? '+' : '') + p.toFixed(1).replace('.', ',') + '%';
+const avvisiValore = l => l.map(t => `<p class="esito-dubbio">${t}</p>`).join('');
+const campo = (v) => v != null ? String(v).replace('.', ',') : '';
+
 function pInvestimenti() {
   if (!stato.movimenti.length) return benvenuto();
-  const I = A.inv;
+  const I = A.inv, P = portafoglio(A, stato);
   const versato = I.posizioni.reduce((s, p) => s + p.versato, 0);
   const pianoMese = I.posizioni.reduce((s, p) => s + p.pianoMese, 0);
   const anno = M.piuGiorni(A.oggi, -365);
   const interessi12 = A.movs.filter(m => m.cat === 'Interessi e dividendi' && m.data > anno).reduce((s, m) => s + m.importo, 0);
-  const valoriInseriti = I.posizioni.filter(p => stato.valori[p.chiave] != null);
-  const valoreTot = valoriInseriti.reduce((s, p) => s + Number(stato.valori[p.chiave]), 0);
-  const versatoConValore = valoriInseriti.reduce((s, p) => s + p.versato, 0);
-  const tiles = `<div class="tessere">
-    <div><small>Versato negli investimenti</small><b>${euro(versato, true)}</b></div>
-    <div><small>Piani di accumulo</small><b>${euro(pianoMese, true)}/mese</b></div>
-    <div><small>Interessi e dividendi (12 mesi)</small><b>${euro(interessi12)}</b></div>
-    ${valoriInseriti.length ? `<div><small>Andamento (titoli con valore scritto)</small><b class="${valoreTot >= versatoConValore ? 'verde' : 'rosso'}">${valoreTot >= versatoConValore ? '+' : ''}${euro(valoreTot - versatoConValore, true)}</b></div>` : ''}
-  </div>`;
   const fmt = (v, p) => euro(v, !p);
+  const V = P.attuale;
+  const riassunto = !P.aperte.length && !P.chiuse.length ? '<p>Nell\'estratto conto non ho trovato acquisti.</p>' : `
+    <div class="tessere">
+      <div><small>Valore attuale</small><b>${V ? euro(V.valore) : '—'}</b></div>
+      <div><small>Pagato per quello che hai</small><b>${euro(P.costo)}</b></div>
+      <div><small>${P.guadagno != null && P.guadagno < 0 ? 'Perdita' : 'Guadagno'} non incassato</small><b class="${P.guadagno != null ? colore(P.guadagno) : ''}">${P.guadagno != null ? conSegno(P.guadagno) : '—'}</b></div>
+      <div><small>In percentuale</small><b class="${P.percento != null ? colore(P.percento) : ''}">${P.percento != null ? percentoTesto(P.percento) : '—'}</b></div>
+    </div>
+    ${V ? `<p class="nota">Valore scritto da te ${quando(V.il)} (${V.come === 'totale' ? 'totale' : 'somma dei fondi'}).</p>${avvisiValore(V.avvisi)}` : '<p class="esito-dubbio">I prezzi non si aggiornano da soli. Scrivi qui sotto quanto valgono oggi i tuoi investimenti (lo leggi su Trade Republic).</p>'}
+    <form data-form="valore-totale" class="form in-linea"><label>Valore di oggi di tutti gli investimenti<input name="valore" inputmode="decimal" value="${campo(stato.valoreTotale && stato.valoreTotale.valore)}" placeholder="€"></label><button class="btn piccolo">Ok</button></form>
+    ${riga('Versato in tutto (acquisti)', euro(P.comprato))}${riga('Rientrato dalle vendite', euro(P.incassato))}
+    ${riga('Guadagno incassato con le vendite', P.completo ? conSegno(P.realizzato) : 'non calcolabile')}
+    ${riga('Commissioni pagate', euro(P.commissioni))}${riga('Tasse su acquisti e vendite', euro(P.tasse))}${riga('Bonus Saveback ricevuto', euro(P.saveback))}
+    ${riga('Piani di accumulo', euro(pianoMese) + ' al mese')}${riga('Interessi e dividendi (12 mesi)', euro(interessi12))}
+    ${P.completo ? '' : '<p class="esito-dubbio">Per alcuni fondi mi mancano le quote: carica di nuovo il file CSV di Trade Republic con tutta la storia.</p>'}`;
+
+  const m = P.mesi;
+  const etichette = l => [[0, nomeMese(l[0].mese, true)], [l.length - 1, nomeMese(l[l.length - 1].mese, true)]];
+  const serie = (nome, classe, l, f) => ({ nome, classe, punti: l.map(c => ({ e: nomeMese(c.mese), v: f(c) })) });
   const cum = I.cumulato;
-  const graf = cum.length >= 2 ? `<h3>Quanto hai versato in totale, mese per mese</h3>${linee([{ nome: 'Versato', classe: 's1', punti: cum.map(c => ({ e: nomeMese(c.mese), v: c.valore })) }], { fmt, zero: true, etichetteX: [[0, nomeMese(cum[0].mese, true)], [cum.length - 1, nomeMese(cum[cum.length - 1].mese, true)]] })}` : '';
-  const pos = I.posizioni.length ? `<ul class="posizioni">${I.posizioni.map(p => {
-    const val = stato.valori[p.chiave];
-    const diff = val != null ? Number(val) - p.versato : null;
-    return `<li><div class="testa"><b>${esc(p.nome)}</b><span>${euro(p.versato)}</span></div>
-      <small>${p.isin ? esc(p.isin) + ' · ' : ''}${p.acquisti} acquisti${p.vendite ? `, ${p.vendite} vendite` : ''} · ultimo ${dataBreve(p.ultimo)}${p.pianoMese ? ` · piano di accumulo ${euro(p.pianoMese)}/mese` : ''}</small>
-      <form data-form="valore" data-chiave="${esc(p.chiave)}" class="form in-linea"><label>Valore di oggi (lo leggi su Trade Republic, facoltativo)<input name="valore" inputmode="decimal" value="${val != null ? String(val).replace('.', ',') : ''}" placeholder="€"></label><button class="btn piccolo">Ok</button></form>
-      ${diff != null ? `<p class="${diff >= 0 ? 'verde' : 'rosso'}">${diff >= 0 ? 'Guadagno' : 'Perdita'} ${euro(Math.abs(diff))} (${p.versato > 0 ? (diff / p.versato * 100).toFixed(1).replace('.', ',') : '0'}%)</p>` : ''}</li>`;
-  }).join('')}</ul>` : '<p>Nell\'estratto conto non ho trovato acquisti di titoli o piani di accumulo.</p>';
+  const andamento = m.length >= 2
+    ? scheda('Andamento mese per mese', linee([serie('Pagato', 's1', m, c => c.costo), serie('Valore stimato', 's2', m, c => c.valore)], { fmt, zero: true, etichetteX: etichette(m) }) +
+      '<p class="nota">È una stima: usa il prezzo dell\'ultima volta che hai comprato o venduto ogni fondo, non il prezzo di mercato di fine mese.</p>')
+    : cum.length >= 2 ? scheda('Quanto hai versato, mese per mese', linee([serie('Versato', 's1', cum, c => c.valore)], { fmt, zero: true, etichetteX: etichette(cum) })) : '';
+
+  const di = p => P.aperte.every(x => x.valore != null) ? p.valore : p.costo;
+  const totPeso = P.aperte.reduce((s, p) => s + di(p), 0);
+  const fondi = P.aperte.length ? `<ul class="posizioni">${P.aperte.map(p => {
+    const diff = p.valore != null ? p.valore - p.costo : null;
+    const peso = totPeso > 0 ? Math.max(0, Math.min(100, di(p) / totPeso * 100)) : 0;
+    return `<li><div class="testa"><b>${esc(p.nome)}</b><span>${Math.round(peso)}%</span></div>
+      <div class="peso"><i style="width:${peso.toFixed(1)}%"></i></div>
+      <small>Pagato ${euro(p.costo)}${p.quote != null ? ` · ${p.quote.toLocaleString('it-IT', { maximumFractionDigits: 6 })} quote` : ''}${p.prezzoMedio ? ` · prezzo medio ${euro(p.prezzoMedio)}` : ''}</small>
+      <small>${p.ultimoPrezzo ? `Ultimo prezzo di una tua operazione: ${euro(p.ultimoPrezzo.prezzo)} il ${dataLunga(p.ultimoPrezzo.data)}` : ''}${p.isin ? ` · codice ${esc(p.isin)}` : ''}</small>
+      <form data-form="valore" data-chiave="${esc(p.chiave)}" class="form in-linea"><label>Valore di oggi di questo fondo<input name="valore" inputmode="decimal" value="${campo(p.valore)}" placeholder="€"></label><button class="btn piccolo">Ok</button></form>
+      ${diff != null ? `<p class="${colore(diff)}">${diff >= 0 ? 'Guadagno' : 'Perdita'} ${euro(Math.abs(diff))}${p.costo > 0 ? ` (${percentoTesto(diff / p.costo * 100)})` : ''}</p><p class="nota">Scritto ${quando(p.valoreIl)}.</p>${avvisiValore(p.avvisi)}` : ''}</li>`;
+  }).join('')}</ul><p class="nota">Le percentuali sono ${P.aperte.every(x => x.valore != null) ? 'sul valore che hai scritto' : 'su quanto hai pagato'}.</p>` : '<p>Al momento non risultano fondi posseduti.</p>';
+  const venduti = P.chiuse.length ? `<h3>Venduti del tutto</h3>${P.chiuse.map(p => riga(esc(p.nome), p.realizzato != null ? conSegno(p.realizzato) : '—')).join('')}` : '';
+  const noto = scheda('Cosa noto', cosaNoto(P, A, euro).map(o => `<h3>${o.titolo}</h3><p class="piccolo">${esc(o.testo)}</p>`).join('') + `<p class="avvertenza">${NON_CONSULENTE}</p>`);
   const intMesi = [...I.interessiMese.entries()].sort().slice(-12);
   const grafInt = intMesi.length >= 2 ? scheda('Interessi e dividendi ricevuti', colonne(intMesi.map(([k, v]) => ({ e: nomeMese(k), ec: nomeMese(k, true).split(' ')[0], v })), { fmt: (v, p) => euro(v, false) }) +
     `<p class="nota">Totale nei dati caricati: interessi ${euro(I.interessiTot)}, dividendi ${euro(I.dividendiTot)}.</p>`) : '';
@@ -411,7 +440,7 @@ function pInvestimenti() {
       ${riga('se rende il 2% all\'anno', euro(r(2), true))}${riga('se rende il 5% all\'anno', euro(r(5), true))}${riga('se rende il 7% all\'anno', euro(r(7), true))}
       <p class="nota">Esempi di calcolo, non previsioni: i mercati possono anche scendere.</p>`);
   }
-  return `<p class="avvertenza">${AVVERTENZA}</p>` + scheda('Investimenti', tiles + graf) + scheda('I tuoi titoli', pos) + grafInt + proiezione + consigliClaude();
+  return `<p class="avvertenza">${NON_CONSULENTE}</p>` + scheda('Investimenti', riassunto) + andamento + scheda('I tuoi fondi', fondi + venduti) + noto + grafInt + proiezione + consigliClaude();
 }
 
 function consigliClaude() {
@@ -536,7 +565,7 @@ function pDati() {
       <li>Unica eccezione, solo se premi «Chiedi a Claude» in Investimenti: parte un riassunto di <b>soli totali arrotondati</b>, che puoi leggere prima. Niente movimenti, negozi, nomi o date.</li>
       <li>L'app non entra nel conto e non muove soldi: legge solo il file che carichi tu.</li>
       <li>Niente notifiche sul telefono: gli avvisi li trovi in <b>Oggi</b>.</li>
-      <li>I prezzi dei titoli non vengono scaricati: il valore di oggi lo scrivi tu, se vuoi.</li>
+      <li>I prezzi dei fondi non vengono scaricati (non c\'è una fonte gratuita e permessa): il valore di oggi lo scrivi tu, se vuoi.</li>
       <li>${AVVERTENZA}</li></ul>`) +
     voce('novita', 'Novità', '<div id="novita" class="piccolo">…</div>') +
     voce('reset', 'Ricominciare da capo', `<p class="nota">Se le cifre non ti sembrano giuste: cancella tutto e ricondividi l'estratto conto.</p><button class="btn ko" data-az="cancella">Cancella tutti i dati e ricomincia</button>${pulitiAvvio ? `<p class="esito-dubbio">All'apertura ho tolto ${pulitiAvvio} movimenti con cifre non credibili o dati finti.</p>` : ''}`) +
@@ -717,7 +746,12 @@ function salvaRisultati(risultati, errori, prima) {
   for (const r of risultati) {
     r.nuovi = 0;
     for (const m of r.buoni) {
-      if (ids.has(m.id)) continue;
+      if (ids.has(m.id)) {
+        // già salvato: se ora il file dice anche quote, prezzo, commissioni e tasse, li aggiungo
+        const g = stato.movimenti.find(x => x.id === m.id);
+        if (g) for (const k of ['quote', 'prezzo', 'comm', 'tasse']) if (m[k] != null) g[k] = m[k];
+        continue;
+      }
       ids.add(m.id); aggiunti++;
       if (!idsPrima.has(m.id)) { nuovi++; r.nuovi++; }
       const { dubbio, pagina, ...pulito } = m; // si tiene solo ciò che serve
@@ -870,7 +904,16 @@ document.addEventListener('submit', e => {
     const v = numero(d.importo); if (!v) return avviso('Scrivi quanto hai speso.');
     stato.movimenti.push({ id: 'man-' + Date.now(), data: M.oggiISO(), importo: -Math.abs(v), descr: d.descr || d.cat, tipo: 'manuale', saldo: null, fonte: 'manuale', catManuale: d.cat, il: Date.now(), ord: 1e9 });
     ultimaCat = d.cat; avviso('Spesa segnata.');
-  } else if (tipo === 'valore') { const v = numero(d.valore); if (v == null) delete stato.valori[f.dataset.chiave]; else stato.valori[f.dataset.chiave] = v; }
+  } else if (tipo === 'valore') {
+    const v = numero(d.valore), k = f.dataset.chiave; stato.valoriData = stato.valoriData || {};
+    if (v != null && v < 0) return avviso('Il valore non può essere negativo.');
+    if (v == null || !String(d.valore).trim()) { delete stato.valori[k]; delete stato.valoriData[k]; } else { stato.valori[k] = v; stato.valoriData[k] = new Date().toISOString(); avviso('Valore salvato.'); }
+  }
+  else if (tipo === 'valore-totale') {
+    const v = numero(d.valore);
+    if (v != null && v < 0) return avviso('Il valore non può essere negativo.');
+    if (v == null || !String(d.valore).trim()) delete stato.valoreTotale; else { stato.valoreTotale = { valore: v, il: new Date().toISOString() }; avviso('Valore salvato.'); }
+  }
   else if (tipo === 'risparmio') { const v = numero(d.risparmio); stato.impostazioni.risparmioMese = v == null ? null : Math.max(0, v); avviso('Salvato.'); }
   else if (tipo === 'stipendio') { stato.impostazioni.stipendioImporto = numero(d.importo); stato.impostazioni.stipendioGiorno = Math.min(31, Math.max(1, parseInt(d.giorno) || 0)) || null; avviso('Salvato.'); }
   else if (tipo === 'obiettivo') { const c = numero(d.cifra); if (!c) return avviso('Scrivi la cifra.'); stato.obiettivi.push({ id: 'o' + Date.now(), nome: d.nome, cifra: c, data: d.data || null, messi: 0 }); }

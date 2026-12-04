@@ -333,3 +333,5 @@ ol.punti{list-style:decimal;padding-left:1.4em}
 .controllo>small{display:block;color:var(--mu)}
 .controllo li i{display:inline-block;width:1em;font-style:normal;font-weight:800;color:var(--ok)}
 .controllo li.guarda i{color:var(--ye)}.controllo li.nonposso i{color:var(--bl)}
+
+.posizioni .peso{height:6px;background:var(--pan2);border-radius:3px;overflow:hidden}.posizioni .peso i{display:block;height:100%;background:var(--bl)}

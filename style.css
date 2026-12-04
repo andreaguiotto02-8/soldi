@@ -340,6 +340,11 @@ ol.punti{list-style:decimal;padding-left:1.4em}
 ul.lezioni{list-style:none;margin:0;padding:0}
 ul.lezioni button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;color:var(--tx);min-height:var(--tap);padding:.4em 0}
 ul.lezioni i{font-style:normal;color:var(--ac)}
+.pac-fondi{grid-column:1/-1;border:1px solid var(--line);border-radius:var(--r-m)}
+.form .pac-fondi label{display:flex;gap:.6em;align-items:center;justify-content:flex-start;min-height:36px;color:var(--tx)}
+.pac-fondi input{width:20px;height:20px;min-height:0;flex:none;margin:0;padding:0}
+.form[data-form="pac"]>.btn{grid-column:1/-1}
+.pac-domanda textarea{width:100%;box-sizing:border-box;resize:vertical}
 .quiz .scelte{display:flex;flex-direction:column;gap:6px}
 .glossario dt{font-weight:700;margin-top:.6em}
 .glossario dd{margin:0;color:var(--mu);font-size:.92em}

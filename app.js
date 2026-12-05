@@ -15,8 +15,9 @@ import * as I from './impara.js';
 import { leggiPiano, scriviRisposta } from './pac.js';
 import * as BU from './budget.js';
 import * as PR from './prezzi.js';
+import * as TI from './titoli.js';
 
-export const VERSIONE = '1.13.0';
+export const VERSIONE = '1.14.0';
 const LETTORE = 3; // versione del lettore: i movimenti letti da versioni precedenti vengono sostituiti quando si ricarica lo stesso periodo
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
@@ -395,10 +396,44 @@ function aggiornaPrezzi() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && location.hash === '#investimenti') disegna(); });
 setInterval(() => { if (!document.hidden && location.hash === '#investimenti' && !document.activeElement.matches('input, textarea, select')) disegna(); }, PR.OGNI_MS + 1000);
 
+let erroreTitoli = '', fermoTitoli = 0;
+const ricerche = {}; // risultati delle ricerche, solo finché l'app è aperta
+function aggiornaTitoli(chiavi) {
+  if (Date.now() < fermoTitoli) return;
+  TI.aggiorna(chiavi).then(r => {
+    const prima = erroreTitoli;
+    if (r.errore) { erroreTitoli = r.errore; fermoTitoli = Date.now() + PR.OGNI_MS; } else if (r.nuovi) erroreTitoli = '';
+    if ((r.nuovi || erroreTitoli !== prima) && location.hash === '#investimenti' && !document.activeElement.matches('input, textarea, select')) disegna();
+  });
+}
+async function cercaTitolo(pos, testo) {
+  ricerche[pos] = { testo, attesa: true }; disegna();
+  ricerche[pos] = { testo, ...await TI.cerca(testo) }; disegna();
+}
+function collegaTitolo(p) {
+  if (p.crypto || !TI.chiave() || !p.quote) return '';
+  const t = TI.scelti()[p.chiave];
+  if (t) return `<p class="nota">Prezzo automatico: ${esc(t.nome)} (${esc(t.sigla)})${p.auto ? '' : TI.perPosizione()[p.chiave] ? '' : ', in attesa del primo prezzo'}. <button class="mini" data-az="cambia-titolo" data-chiave="${esc(p.chiave)}">Cambia titolo</button></p>`;
+  const r = ricerche[p.chiave] || {};
+  const lista = !r.trovati ? '' : !r.trovati.length ? '<p class="esito-dubbio">Non ho trovato niente. Prova con meno parole o con la sigla di borsa.</p>'
+    : `<ul class="movimenti">${r.trovati.map(x => `<li><div><b>${esc(x.nome)}</b><small>${esc(x.sigla)} · ${esc(x.borsa)} · ${esc(x.valuta)}</small></div><span>${x.valuta === 'EUR' ? `<button class="btn piccolo" data-az="scegli-titolo" data-chiave="${esc(p.chiave)}" data-sigla="${esc(x.sigla)}" data-nome="${esc(x.nome)}">È questo</button>` : '<small>non in euro</small>'}</span></li>`).join('')}</ul>${r.trovati.some(x => x.valuta === 'EUR') ? '' : '<p class="esito-dubbio">Nessuno di questi è in euro: prova con la sigla di borsa, oppure scrivi il valore a mano.</p>'}`;
+  return `<form data-form="cerca-titolo" data-chiave="${esc(p.chiave)}" class="form in-linea"><label>Cerca questo titolo (nome o sigla)<input name="testo" value="${esc(r.testo ?? TI.parole(p.nome))}"></label><button class="btn piccolo" ${r.attesa ? 'disabled' : ''}>${r.attesa ? 'Cerco…' : 'Cerca'}</button></form>${r.errore ? `<p class="esito-dubbio">${esc(r.errore)}</p>` : ''}${lista}`;
+}
+function schedaTitoli() {
+  const ha = TI.chiave();
+  return scheda('Prezzi di ETF e azioni', `${ha ? '<p class="piccolo">Codice salvato ✓. In «I tuoi fondi» cerca ogni titolo e premi «È questo». Poi il prezzo di chiusura si legge da solo, una volta al giorno, quando apri questa pagina.</p>'
+    : `<p class="piccolo">Per far aggiornare da soli ETF e azioni serve un codice gratuito di Alpha Vantage:</p>
+    <ol class="piccolo"><li>Apri <a href="${TI.ISCRIZIONE}" target="_blank" rel="noopener noreferrer">la pagina di iscrizione</a> (è in inglese).</li><li>Alla domanda su chi sei scegli «Investor», in «Organization» scrivi «personal», poi la tua email.</li><li>Premi il pulsante del codice gratuito («GET FREE API KEY») e copia il codice che compare. Non serve nessuna carta.</li><li>Incollalo qui sotto e premi «Salva».</li></ol>`}
+    ${erroreTitoli ? `<p class="esito-dubbio">${esc(erroreTitoli)}</p>` : ''}
+    <form data-form="chiave-prezzi" class="form in-linea"><label>Codice di Alpha Vantage<input name="chiave" type="password" autocomplete="off" placeholder="${ha ? 'salvato ✓' : 'incolla qui'}"></label><button class="btn piccolo">Salva</button>${ha ? '<button type="button" class="mini" data-az="togli-chiave-prezzi">togli il codice</button>' : ''}</form>
+    <p class="nota">Il codice resta solo su questo telefono. Ad Alpha Vantage arrivano le parole che cerchi e le sigle dei titoli scelti, insieme al tuo codice: quindi può sapere quali titoli segui, mai quanti ne hai né quanto valgono per te. Al massimo 25 richieste al giorno.</p>`);
+}
+
 function pInvestimenti() {
   if (!stato.movimenti.length) return benvenuto();
-  const I = A.inv, P = portafoglio(A, stato, PR.salvati());
+  const I = A.inv, P = portafoglio(A, stato, PR.salvati(), TI.perPosizione());
   if (P.aperte.some(p => p.crypto)) aggiornaPrezzi();
+  aggiornaTitoli(P.aperte.filter(p => !p.crypto).map(p => p.chiave));
   const versato = I.posizioni.reduce((s, p) => s + p.versato, 0);
   const pianoMese = I.posizioni.reduce((s, p) => s + p.pianoMese, 0);
   const anno = M.piuGiorni(A.oggi, -365);
@@ -412,7 +447,7 @@ function pInvestimenti() {
       <div><small>${P.guadagno != null && P.guadagno < 0 ? 'Perdita' : 'Guadagno'} non incassato</small><b class="${P.guadagno != null ? colore(P.guadagno) : ''}">${P.guadagno != null ? conSegno(P.guadagno) : '—'}</b></div>
       <div><small>In percentuale</small><b class="${P.percento != null ? colore(P.percento) : ''}">${P.percento != null ? percentoTesto(P.percento) : '—'}</b></div>
     </div>
-    ${V ? `<p class="nota">${V.auto ? 'Somma dei fondi: crypto al prezzo letto, il resto scritto da te.' : `Valore scritto da te ${quando(V.il)} (${V.come === 'totale' ? 'totale' : 'somma dei fondi'}).`}</p>${avvisiValore(V.avvisi)}` : '<p class="esito-dubbio">I prezzi non si aggiornano da soli. Scrivi qui sotto quanto valgono oggi i tuoi investimenti (lo leggi su Trade Republic).</p>'}
+    ${V ? `<p class="nota">${V.auto ? 'Somma dei fondi: dove c\'è il prezzo automatico uso quello, il resto è scritto da te.' : `Valore scritto da te ${quando(V.il)} (${V.come === 'totale' ? 'totale' : 'somma dei fondi'}).`}</p>${avvisiValore(V.avvisi)}` : '<p class="esito-dubbio">Non ho il valore di oggi di tutto. Scrivi qui sotto quanto valgono oggi i tuoi investimenti (lo leggi su Trade Republic).</p>'}
     <form data-form="valore-totale" class="form in-linea"><label>Valore di oggi di tutti gli investimenti<input name="valore" inputmode="decimal" value="${campo(stato.valoreTotale && stato.valoreTotale.valore)}" placeholder="€"></label><button class="btn piccolo">Ok</button></form>
     ${riga('Versato in tutto (acquisti)', euro(P.comprato))}${riga('Rientrato dalle vendite', euro(P.incassato))}
     ${riga('Guadagno incassato con le vendite', P.completo ? conSegno(P.realizzato) : 'non calcolabile')}
@@ -439,7 +474,7 @@ function pInvestimenti() {
       <small>Pagato ${euro(p.costo)}${p.quote != null ? ` · ${p.quote.toLocaleString('it-IT', { maximumFractionDigits: 6 })} quote` : ''}${p.prezzoMedio ? ` · prezzo medio ${euro(p.prezzoMedio)}` : ''}</small>
       <small>${p.ultimoPrezzo ? `Ultimo prezzo di una tua operazione: ${euro(p.ultimoPrezzo.prezzo)} il ${dataLunga(p.ultimoPrezzo.data)}` : ''}${p.isin ? ` · codice ${esc(p.isin)}` : ''}</small>
       <form data-form="valore" data-chiave="${esc(p.chiave)}" class="form in-linea"><label>Valore di oggi di questo fondo<input name="valore" inputmode="decimal" value="${campo(p.auto ? (stato.valori || {})[p.chiave] : p.valore)}" placeholder="€"></label><button class="btn piccolo">Ok</button></form>
-      ${diff != null ? `<p class="${colore(diff)}">${diff >= 0 ? 'Guadagno' : 'Perdita'} ${euro(Math.abs(diff))}${p.costo > 0 ? ` (${percentoTesto(diff / p.costo * 100)})` : ''}</p><p class="nota">${p.auto ? `${PR.quandoPrezzo(p.auto.il)}: ${euro(p.auto.prezzo)} (<a href="https://coinpaprika.com" target="_blank" rel="noopener noreferrer">Powered by CoinPaprika</a>).` : `Scritto ${quando(p.valoreIl)}.`}</p>${avvisiValore(p.avvisi)}` : ''}</li>`;
+      ${diff == null ? avvisiValore(p.avvisi || []) : ''}${diff != null ? `<p class="${colore(diff)}">${diff >= 0 ? 'Guadagno' : 'Perdita'} ${euro(Math.abs(diff))}${p.costo > 0 ? ` (${percentoTesto(diff / p.costo * 100)})` : ''}</p><p class="nota">${p.auto && p.auto.sigla ? `Prezzo di chiusura del ${dataLunga(p.auto.il.slice(0, 10))}: ${euro(p.auto.prezzo)} (Alpha Vantage).` : p.auto ? `${PR.quandoPrezzo(p.auto.il)}: ${euro(p.auto.prezzo)} (<a href="https://coinpaprika.com" target="_blank" rel="noopener noreferrer">Powered by CoinPaprika</a>).` : `Scritto ${quando(p.valoreIl)}.`}</p>${avvisiValore(p.avvisi)}` : ''}${collegaTitolo(p)}</li>`;
   }).join('')}</ul><p class="nota">Le percentuali sono ${P.aperte.every(x => x.valore != null) ? 'sul valore di oggi' : 'su quanto hai pagato'}.</p>` : '<p>Al momento non risultano fondi posseduti.</p>';
   const venduti = P.chiuse.length ? `<h3>Venduti del tutto</h3>${P.chiuse.map(p => riga(esc(p.nome), p.realizzato != null ? conSegno(p.realizzato) : '—')).join('')}` : '';
   const noto = scheda('Cosa noto', cosaNoto(P, A, euro).map(o => `<h3>${o.titolo}</h3><p class="piccolo">${esc(o.testo)}</p>`).join('') + `<p class="avvertenza">${NON_CONSULENTE}</p>`);
@@ -453,7 +488,7 @@ function pInvestimenti() {
       ${riga('se rende il 2% all\'anno', euro(r(2), true))}${riga('se rende il 5% all\'anno', euro(r(5), true))}${riga('se rende il 7% all\'anno', euro(r(7), true))}
       <p class="nota">Esempi di calcolo, non previsioni: i mercati possono anche scendere.</p>`);
   }
-  return `<p class="avvertenza">${NON_CONSULENTE}</p>` + scheda('Investimenti', riassunto) + scheda('Piano di accumulo', '<p class="piccolo">Il tuo piano di ora, esempi, quanto ti resta e domande per capire.</p><button class="btn" data-az="vai-piano">Apri</button>') + andamento + scheda('I tuoi fondi', fondi + venduti) + noto + grafInt + proiezione + consigliClaude();
+  return `<p class="avvertenza">${NON_CONSULENTE}</p>` + scheda('Investimenti', riassunto) + scheda('Piano di accumulo', '<p class="piccolo">Il tuo piano di ora, esempi, quanto ti resta e domande per capire.</p><button class="btn" data-az="vai-piano">Apri</button>') + andamento + scheda('I tuoi fondi', fondi + venduti) + (P.aperte.some(p => !p.crypto) ? schedaTitoli() : '') + noto + grafInt + proiezione + consigliClaude();
 }
 
 function consigliClaude() {
@@ -683,12 +718,12 @@ function pDati() {
       <label class="btn">Ripristina da una copia<input type="file" accept=".json,application/json" data-ripristina hidden></label>`) +
     voce('condividi', 'Dal menu «Condividi»', `<p>In Trade Republic apri l'estratto conto (PDF), tocca <b>Condividi</b> e scegli <b>Soldi</b>: lo leggo subito. Serve Soldi installata sul telefono (Chrome → ⋮ → «Aggiungi a schermata Home»). Il file resta sul telefono e viene tolto appena letto.</p>`) +
     voce('privacy', 'Privacy e limiti', `<ul class="punti">
-      <li>Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server e non manda i tuoi dati a nessuno (è bloccata anche tecnicamente: parla solo con il proprio sito, con Claude e con il sito dei prezzi crypto).</li>
+      <li>Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server e non manda i tuoi dati a nessuno (è bloccata anche tecnicamente: parla solo con il proprio sito, con Claude e con i siti dei prezzi: CoinPaprika e Alpha Vantage).</li>
       <li>Unica eccezione, solo se premi «Chiedi a Claude» in Investimenti: parte un riassunto di <b>soli totali arrotondati</b>, che puoi leggere prima. Niente movimenti, negozi, nomi o date.</li>
       <li>L'app non entra nel conto e non muove soldi: legge solo il file che carichi tu.</li>
       <li>Niente notifiche sul telefono: gli avvisi e la lezione proposta li trovi in <b>Oggi</b>.</li>
       <li>Se hai crypto, in Investimenti il telefono legge i prezzi da CoinPaprika: chiede sempre lo stesso elenco di 14 crypto e non manda nulla di tuo (il sito vede solo la connessione).</li>
-      <li>I prezzi di fondi ed ETF non vengono scaricati (non c\'è una fonte gratuita e permessa): il valore di oggi lo scrivi tu, se vuoi.</li>
+      <li>ETF e azioni: solo se salvi il tuo codice di Alpha Vantage. Gli arrivano le parole che cerchi, le sigle dei titoli scelti e il codice: può sapere quali titoli segui, mai quante quote o quanti soldi. Senza codice il valore lo scrivi tu.</li>
       <li>${AVVERTENZA}</li></ul>`) +
     voce('novita', 'Novità', '<div id="novita" class="piccolo">…</div>') +
     voce('reset', 'Ricominciare da capo', `<p class="nota">Se le cifre non ti sembrano giuste: cancella tutto e ricondividi l'estratto conto.</p><button class="btn ko" data-az="cancella">Cancella tutti i dati e ricomincia</button>${pulitiAvvio ? `<p class="esito-dubbio">All'apertura ho tolto ${pulitiAvvio} movimenti con cifre non credibili o dati finti.</p>` : ''}`) +
@@ -1002,9 +1037,12 @@ document.addEventListener('click', e => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `soldi-copia-${M.oggiISO()}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } else if (az === 'cancella') {
-    if (confirm('Cancello tutti i dati di questa app da questo telefono? Restano solo le risposte sulle categorie. (Gli estratti conto originali non vengono toccati.)')) { stato = vuotoConRisposte(stato); ultimaRisposta = null; salva(); try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} location.hash = '#oggi'; disegna(); avviso('Dati cancellati.'); }
+    if (confirm('Cancello tutti i dati di questa app da questo telefono? Restano solo le risposte sulle categorie. (Gli estratti conto originali non vengono toccati.)')) { stato = vuotoConRisposte(stato); ultimaRisposta = null; salva(); try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} TI.dimentica(); location.hash = '#oggi'; disegna(); avviso('Dati cancellati.'); }
   } else if (az === 'chiedi-claude') chiediConsiglio();
   else if (az === 'togli-chiave') { try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} disegna(); avviso('Chiave tolta da questo telefono.'); }
+  else if (az === 'togli-chiave-prezzi') { TI.dimentica(); erroreTitoli = ''; disegna(); avviso('Codice tolto da questo telefono.'); }
+  else if (az === 'scegli-titolo') { TI.scegli(b.dataset.chiave, b.dataset.sigla, b.dataset.nome); delete ricerche[b.dataset.chiave]; disegna(); }
+  else if (az === 'cambia-titolo') { TI.scegli(b.dataset.chiave, null); disegna(); }
   else if (az === 'copia-domanda') {
     const t = testoDomanda(totaliPerConsigli(A, stato));
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => avviso('Riassunto copiato: incollalo in una chat con Claude.'), () => avviso('Non riesco a copiare: apri «Leggi esattamente cosa viene mandato» e copialo a mano.'));
@@ -1031,6 +1069,13 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const d = Object.fromEntries(new FormData(f));
   const tipo = f.dataset.form;
+  if (tipo === 'cerca-titolo') { if (String(d.testo || '').trim()) cercaTitolo(f.dataset.chiave, String(d.testo).trim()); return; }
+  if (tipo === 'chiave-prezzi') {
+    const k = String(d.chiave || '').trim();
+    if (!TI.codiceValido(k)) return avviso('Non sembra un codice di Alpha Vantage (solo lettere e numeri).');
+    if (!TI.salvaChiave(k)) return avviso('Non riesco a salvare il codice.');
+    erroreTitoli = ''; fermoTitoli = 0; disegna(); return avviso('Codice salvato solo su questo telefono.');
+  }
   if (tipo === 'scrivi') { if (String(d.testo || '').trim()) scrivi(f.dataset.id, String(d.testo)); return; }
   if (tipo === 'saldo') { const v = numero(d.saldo); if (v == null) return avviso('Scrivi un numero.'); stato.saldoManuale = { valore: v, data: M.oggiISO(), il: Date.now() }; avviso('Saldo salvato.'); }
   else if (tipo === 'spesa') {

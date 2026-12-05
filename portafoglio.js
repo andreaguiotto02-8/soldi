@@ -1,8 +1,9 @@
 // Investimenti: quote, costo, guadagni e valore. Solo calcoli sul telefono.
-// Per le crypto il prezzo arriva da prezzi.js. Per fondi ed ETF non c'è una fonte di prezzi dei fondi gratuita e permessa che si possa leggere dal telefono: il valore lo scrive il proprietario.)
+// Per le crypto il prezzo arriva da prezzi.js, per ETF e azioni da titoli.js (codice personale); altrimenti il valore lo scrive il proprietario.
 'use strict';
 import { mese, giorniTra, piuMesi, piuGiorni } from './motore.js';
 import { cryptoDi, vecchio } from './prezzi.js';
+import { vecchio as titoloVecchio } from './titoli.js';
 
 export const GIORNI_VECCHIO = 35;
 export const SCARTO_MAX = 0.3;
@@ -57,7 +58,7 @@ function controlla(valore, il, oggi, ultimaOperazione, stima) {
   return avvisi;
 }
 
-export function portafoglio(A, stato, prezzi = {}) {
+export function portafoglio(A, stato, prezzi = {}, titoli = {}) {
   const tutte = A.inv.posizioni.map(posizione);
   const date = stato.valoriData || {};
   const aperte = tutte.filter(p => p.posseduto), chiuse = tutte.filter(p => !p.posseduto);
@@ -74,6 +75,17 @@ export function portafoglio(A, stato, prezzi = {}) {
     if (z && !(p.valore != null && p.valoreIl > z.il)) {
       p.auto = z; p.valore = p.quote * z.prezzo; p.valoreIl = z.il;
       p.avvisi = vecchio(z.il) ? ['Il prezzo ha più di 2 ore: controlla la connessione e riapri Soldi.'] : [];
+    }
+    // ETF e azioni: prezzo di chiusura del titolo scelto, salvo un valore scritto a mano più di recente
+    const t = !p.crypto && p.quote ? titoli[p.chiave] : null;
+    if (t && !(p.valore != null && p.valoreIl > t.il)) {
+      if (p.ultimoPrezzo && Math.abs(t.prezzo / p.ultimoPrezzo.prezzo - 1) > SCARTO_MAX) {
+        // probabilmente è il titolo sbagliato: meglio non usarlo
+        p.avvisi = [...p.avvisi, 'Il prezzo trovato è molto diverso da quello delle tue operazioni: forse ho il titolo sbagliato, quindi non lo uso. Premi «Cambia titolo».'];
+      } else {
+        p.auto = t; p.valore = p.quote * t.prezzo; p.valoreIl = t.il;
+        p.avvisi = titoloVecchio(t.il) ? ['Il prezzo ha diversi giorni: controlla la connessione e riapri Soldi.'] : [];
+      }
     }
   }
   const somma = (l, f) => l.reduce((s, x) => s + (f(x) || 0), 0);

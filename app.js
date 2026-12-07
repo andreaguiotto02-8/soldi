@@ -17,7 +17,7 @@ import * as BU from './budget.js';
 import * as PR from './prezzi.js';
 import * as TI from './titoli.js';
 
-export const VERSIONE = '1.14.0';
+export const VERSIONE = '1.15.0';
 const LETTORE = 3; // versione del lettore: i movimenti letti da versioni precedenti vengono sostituiti quando si ricarica lo stesso periodo
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
@@ -696,6 +696,23 @@ function pObiettivi() {
 // voce che si apre (DESIGN.md §9.2): si ricorda quali sono aperte quando la pagina si ridisegna
 const aperte = new Set();
 const voce = (k, titolo, corpo) => `<details class="det" data-k="${k}"${aperte.has(k) ? ' open' : ''}><summary>${titolo}</summary><div class="dentro">${corpo}</div></details>`;
+let esitoArchivio = ''; // risultato dell'ultima prova della chiave
+const NUOVA_CHIAVE = 'https://github.com/settings/personal-access-tokens/new?name=Soldi+prezzi&contents=read&expires_in=366';
+function corpoArchivio() {
+  const ha = PR.chiaveArchivio();
+  return `<p class="piccolo">Il tuo PC salva i prezzi delle crypto in un archivio privato. Questo è <b>facoltativo</b>: senza chiave le crypto si aggiornano lo stesso. ETF e fondi lì non ci sono.</p>
+    ${ha ? '' : `<ol class="piccolo"><li>Apri <a href="${NUOVA_CHIAVE}" target="_blank" rel="noopener noreferrer">la pagina della nuova chiave</a> (è in inglese) ed entra con il tuo account GitHub.</li><li>In «Repository access» scegli «Only select repositories» e poi solo «soldi-prezzi».</li><li>Controlla che in «Permissions» ci sia «Contents: Read-only» e nient'altro da aggiungere.</li><li>Premi «Generate token», copia la chiave e incollala qui.</li></ol>`}
+    ${esitoArchivio ? `<p class="${esitoArchivio.startsWith('Funziona') ? 'nota' : 'esito-dubbio'}">${esc(esitoArchivio)}</p>` : ''}
+    <form data-form="chiave-archivio" class="form in-linea"><label>Chiave dell'archivio<input name="chiave" type="password" autocomplete="off" placeholder="${ha ? 'salvata ✓' : 'incolla qui'}"></label><button class="btn piccolo">Salva e prova</button>${ha ? '<button type="button" class="mini" data-az="togli-chiave-archivio">togli la chiave</button>' : ''}</form>
+    <p class="nota">La chiave resta solo su questo telefono, va solo a GitHub e non entra nella copia di sicurezza. Scade dopo un anno. Usane una che legge soltanto «soldi-prezzi».</p>`;
+}
+async function provaArchivio() {
+  esitoArchivio = 'Provo…'; disegna();
+  const r = await PR.dallArchivio();
+  const date = Object.values(r.prezzi || {}).map(z => z.il).sort();
+  esitoArchivio = r.errore || (!date.length ? 'La chiave apre l’archivio, ma non ci sono prezzi.' : `Funziona. ${PR.quandoPrezzo(date[date.length - 1])}.`);
+  disegna();
+}
 function pDati() {
   const imp = stato.impostazioni;
   const files = stato.file.length ? `<ul class="movimenti">${stato.file.map(f => `<li><div><b>${esc(f.nome)}</b><small>dal ${dataBreve(f.da)} al ${dataLunga(f.a)} · caricato il ${dataBreve(f.il.slice(0, 10))}</small></div><span>${f.n} mov.${f.cid ? ` <button class="btn piccolo" data-az="togli-file" data-cid="${esc(f.cid)}">Togli</button>` : ""}</span></li>`).join('')}</ul>` : '<p>Nessun file caricato.</p>';
@@ -717,8 +734,9 @@ function pDati() {
       <button class="btn" data-az="esporta">Salva una copia sul telefono</button>
       <label class="btn">Ripristina da una copia<input type="file" accept=".json,application/json" data-ripristina hidden></label>`) +
     voce('condividi', 'Dal menu «Condividi»', `<p>In Trade Republic apri l'estratto conto (PDF), tocca <b>Condividi</b> e scegli <b>Soldi</b>: lo leggo subito. Serve Soldi installata sul telefono (Chrome → ⋮ → «Aggiungi a schermata Home»). Il file resta sul telefono e viene tolto appena letto.</p>`) +
+    voce('archivio', 'Prezzi dal tuo PC (facoltativo)', corpoArchivio()) +
     voce('privacy', 'Privacy e limiti', `<ul class="punti">
-      <li>Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server e non manda i tuoi dati a nessuno (è bloccata anche tecnicamente: parla solo con il proprio sito, con Claude e con i siti dei prezzi: CoinPaprika e Alpha Vantage).</li>
+      <li>Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server e non manda i tuoi dati a nessuno (è bloccata anche tecnicamente: parla solo con il proprio sito, con Claude, con i siti dei prezzi (CoinPaprika e Alpha Vantage) e con il tuo archivio privato dei prezzi su GitHub).</li>
       <li>Unica eccezione, solo se premi «Chiedi a Claude» in Investimenti: parte un riassunto di <b>soli totali arrotondati</b>, che puoi leggere prima. Niente movimenti, negozi, nomi o date.</li>
       <li>L'app non entra nel conto e non muove soldi: legge solo il file che carichi tu.</li>
       <li>Niente notifiche sul telefono: gli avvisi e la lezione proposta li trovi in <b>Oggi</b>.</li>
@@ -1037,9 +1055,10 @@ document.addEventListener('click', e => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `soldi-copia-${M.oggiISO()}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } else if (az === 'cancella') {
-    if (confirm('Cancello tutti i dati di questa app da questo telefono? Restano solo le risposte sulle categorie. (Gli estratti conto originali non vengono toccati.)')) { stato = vuotoConRisposte(stato); ultimaRisposta = null; salva(); try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} TI.dimentica(); location.hash = '#oggi'; disegna(); avviso('Dati cancellati.'); }
+    if (confirm('Cancello tutti i dati di questa app da questo telefono? Restano solo le risposte sulle categorie. (Gli estratti conto originali non vengono toccati.)')) { stato = vuotoConRisposte(stato); ultimaRisposta = null; salva(); try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} TI.dimentica(); PR.togliChiaveArchivio(); location.hash = '#oggi'; disegna(); avviso('Dati cancellati.'); }
   } else if (az === 'chiedi-claude') chiediConsiglio();
   else if (az === 'togli-chiave') { try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} disegna(); avviso('Chiave tolta da questo telefono.'); }
+  else if (az === 'togli-chiave-archivio') { PR.togliChiaveArchivio(); esitoArchivio = ''; disegna(); avviso('Chiave tolta da questo telefono.'); }
   else if (az === 'togli-chiave-prezzi') { TI.dimentica(); erroreTitoli = ''; disegna(); avviso('Codice tolto da questo telefono.'); }
   else if (az === 'scegli-titolo') { TI.scegli(b.dataset.chiave, b.dataset.sigla, b.dataset.nome); delete ricerche[b.dataset.chiave]; disegna(); }
   else if (az === 'cambia-titolo') { TI.scegli(b.dataset.chiave, null); disegna(); }
@@ -1070,6 +1089,12 @@ document.addEventListener('submit', e => {
   const d = Object.fromEntries(new FormData(f));
   const tipo = f.dataset.form;
   if (tipo === 'cerca-titolo') { if (String(d.testo || '').trim()) cercaTitolo(f.dataset.chiave, String(d.testo).trim()); return; }
+  if (tipo === 'chiave-archivio') {
+    const k = String(d.chiave || '').trim();
+    if (!PR.chiaveValida(k)) return avviso('Serve una chiave che comincia con «github_pat_» (quella a permessi limitati).');
+    if (!PR.salvaChiaveArchivio(k)) return avviso('Non riesco a salvare la chiave.');
+    provaArchivio(); return;
+  }
   if (tipo === 'chiave-prezzi') {
     const k = String(d.chiave || '').trim();
     if (!TI.codiceValido(k)) return avviso('Non sembra un codice di Alpha Vantage (solo lettere e numeri).');

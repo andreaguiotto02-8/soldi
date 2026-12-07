@@ -12,3 +12,5 @@ Piccola app personale per leggere l'estratto conto di Trade Republic (PDF o CSV)
 - «Impara» (`impara.js`, `lezioni.js`): lezioni, quiz, glossario e simulatore per imparare. Non è consulenza finanziaria. Gli esempi con i propri dati sono calcolati sul dispositivo.
 
 - «Budget» (`budget.js`, `stipendio.js`): periodi da stipendio a stipendio, budget proposti e modificabili. Calcoli solo sul dispositivo. Non è consulenza finanziaria.
+- Prezzi crypto (`prezzi.js`): se ci sono crypto, in Investimenti il telefono legge da CoinPaprika sempre lo stesso elenco di 14, senza chiave e senza inviare dati. Fondi ed ETF si scrivono a mano o col codice Alpha Vantage (`titoli.js`).
+- Archivio privato (facoltativo): con una chiave GitHub di sola lettura su `soldi-prezzi` le crypto si leggono prima dal file salvato dal PC; la chiave resta sul telefono, fuori dalla copia di sicurezza.

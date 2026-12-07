@@ -1,4 +1,5 @@
 // Prezzi delle crypto, letti dal telefono dal servizio pubblico CoinPaprika (gratuito, senza chiave, uso personale).
+// In più, se il proprietario salva la sua chiave, si leggono prima dal suo archivio privato (riempito dal suo PC).
 // Si chiede SEMPRE lo stesso elenco, qualunque cosa possieda il proprietario: non parte nessun dato suo.
 // Fondi ed ETF NON passano da qui: il loro valore si scrive a mano.
 'use strict';
@@ -36,6 +37,36 @@ export async function scarica(prendi = (...a) => fetch(...a)) {
   return out;
 }
 
+export const ARCHIVIO = 'https://api.github.com/repos/andreaguiotto02-8/soldi-prezzi/contents/prezzi.json';
+const CHIAVE_ARCHIVIO = 'soldi.chiave-archivio'; // anche questa fuori dai dati e dalla copia di sicurezza
+export const chiaveArchivio = () => { try { return localStorage.getItem(CHIAVE_ARCHIVIO) || ''; } catch { return ''; } };
+// Solo le chiavi «a permessi limitati»: quelle vecchie aprono tutti gli archivi e qui non vanno messe.
+export const chiaveValida = k => /^github_pat_[A-Za-z0-9_]{40,200}$/.test(k);
+export function salvaChiaveArchivio(k) { try { localStorage.setItem(CHIAVE_ARCHIVIO, k); ultimoTentativo = 0; return true; } catch { return false; } }
+export function togliChiaveArchivio() { try { localStorage.removeItem(CHIAVE_ARCHIVIO); } catch {} }
+
+// Restituisce { prezzi } oppure { errore }. La chiave va solo a GitHub.
+export async function dallArchivio(chiave = chiaveArchivio(), prendi = (...a) => fetch(...a)) {
+  try {
+    const r = await prendi(ARCHIVIO, { headers: { Authorization: `Bearer ${chiave}`, Accept: 'application/vnd.github.raw+json' }, cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit' });
+    if (r.status === 401 || r.status === 403 || r.status === 404) return { errore: 'La chiave non apre l’archivio dei prezzi: controlla che non sia scaduta e che sia stata creata per «soldi-prezzi».' };
+    if (!r.ok) throw 0;
+    const j = await r.json(), prezzi = {};
+    for (const [sigla] of CRYPTO) {
+      const z = j && j.crypto && j.crypto[sigla];
+      if (z && Number.isFinite(z.prezzo) && z.prezzo > 0 && !Number.isNaN(Date.parse(z.il))) prezzi[sigla] = { prezzo: z.prezzo, il: z.il };
+    }
+    return { prezzi };
+  } catch { return { errore: 'Non riesco a leggere l’archivio dei prezzi. Controlla la connessione.' }; }
+}
+
+// Prima l'archivio privato (se c'è la chiave); se manca qualcosa o è vecchio (PC spento), si chiede a CoinPaprika come sempre.
+export async function leggiTutto(prendi = (...a) => fetch(...a), chiave = chiaveArchivio(), ora = Date.now()) {
+  const a = chiave ? (await dallArchivio(chiave, prendi)).prezzi || {} : {};
+  if (CRYPTO.every(([s]) => a[s] && !vecchio(a[s].il, ora))) return a;
+  return { ...a, ...await scarica(prendi) };
+}
+
 export function salvati() {
   try { return JSON.parse(localStorage.getItem(CHIAVE)) || {}; } catch { return {}; }
 }
@@ -46,7 +77,7 @@ export async function aggiorna() {
   if (inCorso || Date.now() - ultimoTentativo < OGNI_MS) return false;
   inCorso = true; ultimoTentativo = Date.now();
   try {
-    const nuovi = await scarica();
+    const nuovi = await leggiTutto();
     if (!Object.keys(nuovi).length) return false;
     const prima = salvati(), dopo = { ...prima, ...nuovi };
     try { localStorage.setItem(CHIAVE, JSON.stringify(dopo)); } catch { return false; }

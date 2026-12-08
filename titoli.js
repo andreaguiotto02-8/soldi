@@ -8,6 +8,7 @@ export const ISCRIZIONE = SITO + '/support/#api-key';
 const CHIAVE = 'soldi.chiave-prezzi';
 const TITOLI = 'soldi.titoli'; // { chiavePosizione: { sigla, nome } }
 const PREZZI = 'soldi.prezzi-titoli'; // { sigla: { prezzo, il, chiesto } }
+const VERIFICATA = 'soldi.chiave-prezzi-ok'; // il codice ha già risposto con dei dati
 const PAUSA_MS = 1300; // il servizio gratuito vuole al massimo circa una richiesta al secondo
 const GIORNI_VECCHIO = 5; // copre fine settimana e feste
 
@@ -16,14 +17,15 @@ const scrivi = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); ret
 
 export const chiave = () => { try { return localStorage.getItem(CHIAVE) || ''; } catch { return ''; } };
 export const codiceValido = k => /^[A-Za-z0-9]{8,40}$/.test(k);
-export function salvaChiave(k) { try { localStorage.setItem(CHIAVE, k); return true; } catch { return false; } }
+export const verificata = () => !!chiave() && leggi(VERIFICATA, '') === chiave();
+export function salvaChiave(k) { try { localStorage.removeItem(VERIFICATA); localStorage.setItem(CHIAVE, k); return true; } catch { return false; } }
 export const scelti = () => leggi(TITOLI, {});
-export function scegli(pos, sigla, nome) {
+export function scegli(pos, sigla, nome, valuta) {
   const t = scelti();
-  if (sigla) t[pos] = { sigla, nome }; else delete t[pos];
+  if (sigla) t[pos] = valuta ? { sigla, nome, valuta } : { sigla, nome }; else delete t[pos];
   return scrivi(TITOLI, t);
 }
-export function dimentica() { try { for (const k of [CHIAVE, TITOLI, PREZZI]) localStorage.removeItem(k); } catch {} }
+export function dimentica() { try { for (const k of [CHIAVE, TITOLI, PREZZI, VERIFICATA]) localStorage.removeItem(k); } catch {} }
 
 // Parole da proporre nella ricerca: il nome senza le sigle tecniche che il servizio non capisce.
 export const parole = nome => String(nome || '').replace(/\([^)]*\)/g, ' ').replace(/\b(UCITS|ETF|USD|EUR|Acc|Dist)\b/gi, ' ').replace(/\s+/g, ' ').trim();
@@ -38,6 +40,7 @@ async function chiedi(parametri, prendi) {
   } catch { return { errore: 'Non riesco a collegarmi ad Alpha Vantage. Controlla la connessione.' }; }
   // limite superato o codice non accettato: il servizio risponde con un avviso al posto dei dati
   if (j.Information || j.Note) return { errore: 'Alpha Vantage non ha risposto con i dati: di solito vuol dire che le 25 richieste gratuite di oggi sono finite (riprova domani) o che il codice non è giusto.' };
+  scrivi(VERIFICATA, chiave());
   return { j };
 }
 
@@ -48,6 +51,9 @@ export async function cerca(testo, prendi = (...a) => fetch(...a)) {
   const trovati = (r.j.bestMatches || []).map(x => ({ sigla: x['1. symbol'], nome: x['2. name'], borsa: x['4. region'], valuta: x['8. currency'] })).filter(x => x.sigla);
   return { trovati: trovati.sort((a, b) => (b.valuta === 'EUR') - (a.valuta === 'EUR')) };
 }
+
+// Una ricerca di prova (parola fissa, niente di tuo) per sapere se il codice risponde.
+export const verifica = (prendi = (...a) => fetch(...a)) => chiedi({ function: 'SYMBOL_SEARCH', keywords: 'IBM' }, prendi);
 
 export const salvati = () => leggi(PREZZI, {});
 

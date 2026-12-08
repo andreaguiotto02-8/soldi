@@ -16,8 +16,9 @@ import { leggiPiano, scriviRisposta } from './pac.js';
 import * as BU from './budget.js';
 import * as PR from './prezzi.js';
 import * as TI from './titoli.js';
+import { controllaTutto, periodiPerFonte } from './cifre.js';
 
-export const VERSIONE = '1.15.0';
+export const VERSIONE = '1.16.0';
 const LETTORE = 3; // versione del lettore: i movimenti letti da versioni precedenti vengono sostituiti quando si ricarica lo stesso periodo
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
@@ -68,28 +69,28 @@ function avvisoVecchi(v) {
 
 // Un solo elenco di voci: barra in alto sul PC, barra in basso con icone sul telefono (DESIGN.md §11.1).
 const SEZIONI = [
-  { id: 'oggi', nome: 'Oggi', icona: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>' },
-  { id: 'budget', nome: 'Budget', icona: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/>' },
+  { id: 'oggi', nome: 'Home', icona: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>' },
   { id: 'spese', nome: 'Spese', icona: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>' },
-  { id: 'domande', nome: 'Domande', icona: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.01"/>' },
   { id: 'investimenti', nome: 'Investimenti', icona: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>' },
-  { id: 'impara', nome: 'Impara', icona: '<path d="M3 6.5 12 3l9 3.5-9 3.5z"/><path d="M7 9v5c0 1.5 2.2 3 5 3s5-1.5 5-3V9M21 6.5V13"/>' },
-  { id: 'dati', nome: 'Dati', icona: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>' }
+  { id: 'altro', nome: 'Altro', icona: '<path d="M4 7h16M4 12h16M4 17h16"/>' }
 ];
+// le altre pagine si aprono da «Altro» (e Budget e Impara anche dalla Home)
+const NEL_MENU = ['budget', 'impara', 'domande', 'obiettivi', 'dati'];
 function disegnaMenu(v) {
   const n = A.domande.length;
-  const num = s => s.id === 'domande' && n ? `<i class="num" aria-label="${n} da rispondere">${n > 99 ? '99+' : n}</i>` : '';
+  const num = s => s.id === 'altro' && n ? `<i class="num" aria-label="${n} da rispondere">${n > 99 ? '99+' : n}</i>` : '';
   try { if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch {}
   document.getElementById('menu-pc').innerHTML = SEZIONI.map(s => `<button data-vai="${s.id}"${s.id === v ? ' class="act" aria-current="page"' : ''}>${s.nome}${num(s)}</button>`).join('');
   document.getElementById('menu-tel').innerHTML = SEZIONI.map(s => `<button class="tab" data-vai="${s.id}"${s.id === v ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${s.icona}</svg>${s.nome}${num(s)}</button>`).join('');
 }
 
 export function disegna() {
+  const v = NEL_MENU.includes(vista()) || SEZIONI.some(s => s.id === vista()) ? vista() : 'oggi';
+  controllaDati();
   A = M.analizza(stato);
-  const v = vista() === 'obiettivi' || SEZIONI.some(s => s.id === vista()) ? vista() : 'oggi';
-  disegnaMenu(v === 'obiettivi' ? 'budget' : v);
+  disegnaMenu(NEL_MENU.includes(v) ? 'altro' : v);
   document.getElementById('banner-finti').hidden = !stato.demo;
-  const pagine = { budget: pBudget, impara: pImpara, oggi: pOggi, spese: pSpese, domande: pDomande, investimenti: pInvestimenti, obiettivi: pObiettivi, dati: pDati };
+  const pagine = { budget: pBudget, impara: pImpara, oggi: pOggi, spese: pSpese, domande: pDomande, investimenti: pInvestimenti, obiettivi: pObiettivi, dati: pDati, altro: pAltro };
   main().innerHTML = avvisoVecchi(v) + pagine[v]();
   attivaGrafici(main());
   if (v === 'dati') mostraNovita();
@@ -118,6 +119,53 @@ function comeScaricare() {
     <p>Sì, è la seconda scelta: apri l'<b>Estratto conto</b> in PDF e salvalo o condividilo con Soldi. Il CSV è più preciso perché le cifre sono già separate.</p></details>`;
 }
 
+// ---------- controllo delle cifre (cifre.js) ----------
+let esitoCifre = { corrette: [], domande: [], mesiMancanti: [] };
+const cifreDopo = new Set(); // «Dopo»: solo finché l'app è aperta
+let scrivoCifra = null;
+function controllaDati() {
+  esitoCifre = controllaTutto(stato.movimenti);
+  if (esitoCifre.corrette.length) salva();
+}
+function schedaCifre() {
+  const tutte = esitoCifre.domande, d = tutte.find(x => !cifreDopo.has(x.id));
+  const corrette = stato.movimenti.filter(m => m.corretta && m.corretta !== 'scritta da te');
+  const mancano = esitoCifre.mesiMancanti;
+  const note = (mancano.length ? `<p class="esito-dubbio">Mancano i dati di ${mancano.slice(0, 6).map(k => nomeMese(k)).join(', ')}${mancano.length > 6 ? '…' : ''}: se hai quell'estratto, caricalo.</p>` : '')
+    + (corrette.length ? `<details class="aiuto"><summary>Ho corretto ${corrette.length === 1 ? '1 cifra letta male' : corrette.length + ' cifre lette male'}</summary><ul class="movimenti">${corrette.slice(0, 20).map(m => `<li><div><b>${esc(M.nomeBello(m.descr))}</b><small>${gmA(m.data)} · era ${euro(m.originale)} · ${esc(m.corretta)}</small></div><span>${euro(m.importo)}</span></li>`).join('')}</ul></details>` : '');
+  if (d) return scheda('Da controllare', `<p class="piccolo">${tutte.length === 1 ? '1 cifra da guardare' : tutte.length + ' cifre da guardare'}, una alla volta.</p>
+    <p><b>${esc(M.nomeBello(d.m.descr))}</b> · ${gmA(d.m.data)}</p>
+    <p class="numerone">${euroSegno(d.m.importo)}</p>
+    <p class="piccolo">${esc(d.motivo)}${d.proposta != null ? ` Forse è ${euroSegno(d.proposta)}.` : ''}</p>
+    <p><b>La cifra è giusta?</b></p>
+    ${scrivoCifra === d.id ? `<form data-form="cifra" data-id="${esc(d.id)}" class="form in-linea"><label>La cifra giusta (0 = non contarla)<input name="importo" inputmode="decimal" required value="${d.proposta != null ? campo(Math.abs(arr(d.proposta))) : ''}"></label><button class="btn pri">Salva</button></form>` : ''}
+    <div class="scelte tre">${bt('cifra-si', 'Sì', `data-id="${esc(d.id)}"`, 'btn pri')}${bt('cifra-no', 'No, scrivo io', `data-id="${esc(d.id)}"`)}${bt('cifra-dopo', 'Dopo', `data-id="${esc(d.id)}"`)}</div>${note}`, 'evidenza');
+  const testo = tutte.length ? `<p class="piccolo">${tutte.length === 1 ? '1 cifra rimandata' : tutte.length + ' cifre rimandate'}: te la richiedo alla prossima apertura.</p>`
+    : corrette.length || mancano.length ? '<p class="piccolo">Cifre controllate.</p>' : '<p class="esito-ok">Cifre controllate: nessun problema</p>';
+  return `<div class="stato-cifre">${testo}${note}</div>`;
+}
+function schedaPeriodo() {
+  const f = periodiPerFonte(stato.movimenti);
+  if (!f.length) return '';
+  const da = f.map(x => x.da).sort()[0], al = f.map(x => x.a).sort().pop();
+  return `<div class="periodo-dati"><p><b>Dati dal ${dataLunga(da)} al ${dataLunga(al)}</b></p>${f.map(x => `<small>${x.nome}: dal ${gmA(x.da)} al ${gmA(x.a)}</small>`).join('')}</div>`;
+}
+const casella = (id, nome, numero, sotto) => `<a class="casella" href="#${id}"><span>${nome}</span><b>${numero}</b><small>${sotto}</small></a>`;
+function caselle() {
+  const r = A.mesi.filter(x => x.spese > 0).pop();
+  const P = portafoglio(A, stato, PR.salvati(), TI.perPosizione());
+  return `<div class="caselle">
+    ${casella('spese', 'Spese', r ? euro(r.spese, true) : '—', r ? nomeMese(r.mese) : 'nessuna spesa')}
+    ${casella('investimenti', 'Investimenti', P.attuale ? euro(P.attuale.valore, true) : euro(P.costo, true), P.attuale ? `<span class="${colore(P.guadagno)}">${conSegno(P.guadagno)}</span>` : 'pagati')}
+    ${casella('budget', 'Budget', A.perGiorno != null ? euro(A.perGiorno, true) : '—', 'al giorno')}
+    ${casella('impara', 'Impara', 'Lezioni', 'soldi in parole semplici')}</div>`;
+}
+function pAltro() {
+  const n = A.domande.length;
+  const voci = [['budget', 'Budget', 'quanto spendere per ogni cosa'], ['impara', 'Impara', 'lezioni brevi'], ['domande', 'Domande' + (n ? ` (${n})` : ''), 'dimmi dove mettere le spese'], ['obiettivi', 'Obiettivi', 'quanto vuoi mettere da parte'], ['dati', 'Dati', 'carica l\'estratto conto, copia di sicurezza, novità']];
+  return `<div class="caselle una">${voci.map(([id, nome, cosa]) => `<a class="casella" href="#${id}"><b>${nome}</b><small>${cosa}</small></a>`).join('')}</div>`;
+}
+
 // ---------- OGGI ----------
 function pOggi() {
   if (!stato.movimenti.length) return benvenuto();
@@ -131,26 +179,27 @@ function pOggi() {
       <p class="piccolo">Oggi, ${dataLunga(A.oggi)}, puoi spendere circa</p>
       <p class="numerone ${A.liberi < 0 ? 'rosso' : ''}">${euro(A.perGiorno, true)}<small> al giorno</small></p>
       <p class="piccolo">${fine} (${A.giorniRimasti} ${A.giorniRimasti === 1 ? 'giorno' : 'giorni'})${A.spesoOggi ? ` · oggi hai già segnato ${euro(A.spesoOggi)}` : ''}</p>
-      <div class="conto">
+      <details class="aiuto"><summary>Come lo calcolo</summary><div class="conto">
         ${riga('Sul conto', euro(A.saldo))}
         <div class="nota">${esc(A.saldoNota)}</div>
         ${riga('− spese fisse in arrivo', euro(A.fisseDaPagare))}
         ${riga('− risparmio del mese ancora da mettere da parte', euro(A.risparmioMancante))}
         ${riga('= liberi da spendere', euro(A.liberi), 'totale')}
-      </div>
-      <details class="aiuto"><summary>Aggiorna il saldo</summary>${formSaldo()}</details>`, 'evidenza') + scheda('Segna una spesa', `
-        <form data-form="spesa" class="form">
-          <label>Ho speso (€)<input name="importo" inputmode="decimal" required placeholder="12,50"></label>
-          <label>Per cosa (facoltativo)<input name="descr" placeholder="es. pizza"></label>
-          <label>Categoria<select name="cat">${categorieSpesa().map(c => `<option ${c === ultimaCat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
-          <button class="btn pri">Segna</button>
-        </form>
-        <p class="nota">Sparisce da sola quando carichi l'estratto di quei giorni.</p>`);
+      </div>${formSaldo()}</details>`, 'evidenza');
   }
   const elencoAvvisi = avvisi.length
     ? avvisi.map(a => `<div class="avviso ${a.liv}"><b><span class="etich">${etichette[a.liv]}:</span> ${esc(a.titolo)}</b><p>${esc(a.testo)}</p></div>`).join('')
     : '<p>Nessun avviso oggi.</p>';
-  return schedaStipendio() + avvisoBudget() + avvisoDomande() + avvisoLezione() + testa + scheda('Avvisi di oggi', elencoAvvisi) + giornoPerGiorno() + ultimi();
+  const segnaSpesa = `<form data-form="spesa" class="form">
+      <label>Ho speso (€)<input name="importo" inputmode="decimal" required placeholder="12,50"></label>
+      <label>Per cosa (facoltativo)<input name="descr" placeholder="es. pizza"></label>
+      <label>Categoria<select name="cat">${categorieSpesa().map(c => `<option ${c === ultimaCat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+      <button class="btn pri">Segna</button>
+    </form><p class="nota">Sparisce da sola quando carichi l'estratto di quei giorni.</p>`;
+  return (A.saldo == null ? caselle() + testa : testa + caselle()) + schedaCifre() + schedaPeriodo() + schedaStipendio() + avvisoBudget() + avvisoDomande() +
+    voce('segna', 'Segna una spesa', segnaSpesa) +
+    voce('avvisi', 'Avvisi di oggi' + (avvisi.length ? ` (${avvisi.length})` : ''), elencoAvvisi) +
+    voce('grafici', 'Giorno per giorno e ultimi movimenti', giornoPerGiorno() + ultimi()) + avvisoLezione();
 }
 function formSaldo() {
   return `<form data-form="saldo" class="form in-linea"><label>Saldo di oggi (€)<input name="saldo" inputmode="decimal" required placeholder="${A && A.saldo != null ? A.saldo.toFixed(2).replace('.', ',') : '1.234,56'}"></label><button class="btn">Salva</button></form>`;
@@ -369,15 +418,14 @@ function pSpese() {
       <p class="piccolo">${mediaTot ? `Di solito ${euro(mediaTot, true)} al mese. ` : ''}${k < M.mese(M.INIZIO_STIPENDIO) ? `Da Intesa ${euro(r.daIntesa, true)} (non è un\'entrata)` : `Entrate ${euro(r.entrate, true)}`}${r.investito ? ` · investiti ${euro(r.investito, true)}` : ''}${r.prelievi ? ` · prelevati in contanti ${euro(r.prelievi, true)} (non contati nelle spese)` : ''}</p>
       <div class="categorie">${barre}</div>
       <p class="nota">Tocca una categoria per vedere solo quelle spese.</p>`) +
-    periodi() +
-    scheda('Spese per mese', colonne(ultimi12.map(x => ({ e: nomeMese(x.mese), ec: nomeMese(x.mese, true).split(' ')[0], v: x.spese, classe: x.mese === k ? 's3' : 's1' })), { fmt: (v, p) => euro(v, !p) })) +
-    scheda('Spese fisse e abbonamenti', fissi.length ? `
+    voce('mov', `Movimenti di ${nomeMese(k)}${filtroCat ? ' · ' + esc(filtroCat) : ''}`,
+      (filtroCat ? '<button class="mini" data-az="filtro" data-cat-f="">Mostra tutti</button>' : '') + listaMov(lista, true) + '<p class="nota">Se una categoria è sbagliata cambiala: l\'app se lo ricorda per quel negozio.</p>') +
+    voce('permese', 'Confronto tra i mesi', periodi() + scheda('Spese per mese', colonne(ultimi12.map(x => ({ e: nomeMese(x.mese), ec: nomeMese(x.mese, true).split(' ')[0], v: x.spese, classe: x.mese === k ? 's3' : 's1' })), { fmt: (v, p) => euro(v, !p) }))) +
+    voce('fisse', 'Spese fisse e abbonamenti', fissi.length ? `
       <p class="piccolo">Trovati da soli nell'estratto conto: <b>${euro(totFisseMese)} al mese</b> (${euro(totFisseMese * 12, true)} all'anno).</p>
       <ul class="movimenti">${fissi.map(f => `<li><div><b>${esc(f.nome)}</b><small>${f.freq} · prossimo ${dataBreve(f.prossimo)} · ${euro(f.costoAnno, true)}/anno${f.aumento ? ' · <span class="arancio">aumentato</span>' : ''}</small></div><span>${euro(f.importo)}</span></li>`).join('')}</ul>
       <p class="nota">Ogni abbonamento costa ogni anno la cifra a destra: se non lo usi, disdirlo è il risparmio più facile.</p>`
-      : '<p>Ancora nessuna spesa fissa trovata: servono almeno 2-3 mesi di estratto conto.</p>') +
-    scheda(`Movimenti di ${nomeMese(k)}${filtroCat ? ' · ' + esc(filtroCat) + ' <button class="mini" data-az="filtro" data-cat-f="">tutti</button>' : ''}`,
-      listaMov(lista, true) + '<p class="nota">Se una categoria è sbagliata cambiala: l\'app se lo ricorda per quel negozio.</p>');
+      : '<p>Ancora nessuna spesa fissa trovata: servono almeno 2-3 mesi di estratto conto.</p>');
 }
 
 // ---------- INVESTIMENTI ----------
@@ -419,21 +467,69 @@ function collegaTitolo(p) {
     : `<ul class="movimenti">${r.trovati.map(x => `<li><div><b>${esc(x.nome)}</b><small>${esc(x.sigla)} · ${esc(x.borsa)} · ${esc(x.valuta)}</small></div><span>${x.valuta === 'EUR' ? `<button class="btn piccolo" data-az="scegli-titolo" data-chiave="${esc(p.chiave)}" data-sigla="${esc(x.sigla)}" data-nome="${esc(x.nome)}">È questo</button>` : '<small>non in euro</small>'}</span></li>`).join('')}</ul>${r.trovati.some(x => x.valuta === 'EUR') ? '' : '<p class="esito-dubbio">Nessuno di questi è in euro: prova con la sigla di borsa, oppure scrivi il valore a mano.</p>'}`;
   return `<form data-form="cerca-titolo" data-chiave="${esc(p.chiave)}" class="form in-linea"><label>Cerca questo titolo (nome o sigla)<input name="testo" value="${esc(r.testo ?? TI.parole(p.nome))}"></label><button class="btn piccolo" ${r.attesa ? 'disabled' : ''}>${r.attesa ? 'Cerco…' : 'Cerca'}</button></form>${r.errore ? `<p class="esito-dubbio">${esc(r.errore)}</p>` : ''}${lista}`;
 }
-function schedaTitoli() {
-  const ha = TI.chiave();
-  return scheda('Prezzi di ETF e azioni', `${ha ? '<p class="piccolo">Codice salvato ✓. In «I tuoi fondi» cerca ogni titolo e premi «È questo». Poi il prezzo di chiusura si legge da solo, una volta al giorno, quando apri questa pagina.</p>'
-    : `<p class="piccolo">Per far aggiornare da soli ETF e azioni serve un codice gratuito di Alpha Vantage:</p>
-    <ol class="piccolo"><li>Apri <a href="${TI.ISCRIZIONE}" target="_blank" rel="noopener noreferrer">la pagina di iscrizione</a> (è in inglese).</li><li>Alla domanda su chi sei scegli «Investor», in «Organization» scrivi «personal», poi la tua email.</li><li>Premi il pulsante del codice gratuito («GET FREE API KEY») e copia il codice che compare. Non serve nessuna carta.</li><li>Incollalo qui sotto e premi «Salva».</li></ol>`}
-    ${erroreTitoli ? `<p class="esito-dubbio">${esc(erroreTitoli)}</p>` : ''}
-    <form data-form="chiave-prezzi" class="form in-linea"><label>Codice di Alpha Vantage<input name="chiave" type="password" autocomplete="off" placeholder="${ha ? 'salvato ✓' : 'incolla qui'}"></label><button class="btn piccolo">Salva</button>${ha ? '<button type="button" class="mini" data-az="togli-chiave-prezzi">togli il codice</button>' : ''}</form>
-    <p class="nota">Il codice resta solo su questo telefono. Ad Alpha Vantage arrivano le parole che cerchi e le sigle dei titoli scelti, insieme al tuo codice: quindi può sapere quali titoli segui, mai quanti ne hai né quanto valgono per te. Al massimo 25 richieste al giorno.</p>`);
+// In cima: il codice (manca / attivo) e un solo campo per cercare.
+let incollaAMano = false, provaCodice = false, daAbbinare = null;
+const PASSI_CODICE = () => `<ol class="piccolo"><li>Apri <a href="${TI.ISCRIZIONE}" target="_blank" rel="noopener noreferrer">la pagina di iscrizione</a> (è in inglese).</li><li>Scegli «Investor», in «Organization» scrivi «personal», poi la tua email.</li><li>Premi «GET FREE API KEY» e copia il codice. Non serve nessuna carta.</li></ol>`;
+const formCodice = () => `<form data-form="chiave-prezzi" class="form in-linea"><label>Codice di Alpha Vantage<input name="chiave" type="password" autocomplete="off" placeholder="incolla qui"></label><button class="btn piccolo">Salva</button></form>`;
+function statoCodice() {
+  if (!TI.chiave()) return scheda('Manca il codice dei prezzi', `<p>Con un codice gratuito i prezzi arrivano da soli.</p>
+    <button class="btn pri grande" data-az="incolla-codice">Incolla il codice</button>
+    ${incollaAMano ? formCodice() : ''}
+    <details class="aiuto"><summary>Non ho il codice</summary>${PASSI_CODICE()}</details>`, 'evidenza');
+  if (erroreTitoli) return `<p class="esito-dubbio">${esc(erroreTitoli)}</p>`;
+  return `<p class="codice-ok">${TI.verificata() ? '✓ Codice attivo' : provaCodice ? 'Provo il codice…' : '✓ Codice salvato'}</p>`;
+}
+function verificaCodice() {
+  if (!TI.chiave() || TI.verificata() || provaCodice || Date.now() < fermoTitoli) return;
+  provaCodice = true;
+  TI.verifica().then(r => {
+    provaCodice = false;
+    if (r.errore) { erroreTitoli = r.errore; fermoTitoli = Date.now() + PR.OGNI_MS; } else erroreTitoli = '';
+    if (location.hash === '#investimenti' && !document.activeElement.matches('input, textarea, select')) disegna();
+  });
+}
+async function incollaCodice() {
+  let t = '';
+  try { t = (await navigator.clipboard.readText()).trim(); } catch {}
+  if (TI.codiceValido(t)) return salvaCodice(t);
+  incollaAMano = true; disegna();
+  const i = document.querySelector('[data-form="chiave-prezzi"] input'); if (i) i.focus();
+  avviso('Tieni premuto nella casella e scegli «Incolla».');
+}
+function salvaCodice(k) {
+  if (!TI.salvaChiave(k)) return avviso('Non riesco a salvare il codice.');
+  erroreTitoli = ''; fermoTitoli = 0; incollaAMano = false; disegna(); avviso('Codice salvato solo su questo telefono.');
+}
+const aMano = () => '<button class="btn" data-az="a-mano">Scrivi il valore a mano</button>';
+function ricercaTitolo(aperteP) {
+  const r = ricerche.alto || {};
+  let esito = '';
+  if (r.errore) esito = `<p class="esito-dubbio">${esc(r.errore)}</p>${aMano()}`;
+  else if (r.trovati && !r.trovati.length) esito = `<div class="esito-dubbio"><b>Non ho trovato «${esc(r.testo)}».</b><p>Prova con una parola sola o con il simbolo (per esempio VWCE). Oppure scrivi tu quanto vale.</p></div>${aMano()}`;
+  else if (r.trovati) esito = `<ul class="movimenti">${r.trovati.slice(0, 6).map(x => `<li><div><b>${esc(x.nome)}</b><small>${esc(x.sigla)} · ${esc(x.borsa)} · ${esc(x.valuta)}</small></div><span><button class="btn piccolo" data-az="aggiungi-titolo" data-sigla="${esc(x.sigla)}" data-nome="${esc(x.nome)}" data-valuta="${esc(x.valuta)}">Aggiungi</button></span></li>`).join('')}</ul>`;
+  if (daAbbinare) {
+    const liberi = aperteP.filter(p => !p.crypto && p.quote && !TI.scelti()[p.chiave]);
+    esito = `<div class="esito-dubbio"><b>${esc(daAbbinare.nome)}: è uno di quelli che hai?</b></div>
+      <div class="scelte">${liberi.map(p => `<button class="btn" data-az="abbina-titolo" data-chiave="${esc(p.chiave)}">Sì: ${esc(p.nome)}</button>`).join('')}<button class="btn" data-az="segui-titolo">No, voglio solo seguirlo</button></div>`;
+  }
+  return scheda('Cerca un titolo', `<form data-form="cerca-titolo" data-chiave="alto" class="form cerca-grande"><input name="testo" aria-label="Cerca un titolo: nome o simbolo" placeholder="Nome o simbolo" value="${esc(r.testo || '')}" ${TI.chiave() ? '' : 'disabled'}><button class="btn pri" ${r.attesa || !TI.chiave() ? 'disabled' : ''}>${r.attesa ? 'Cerco…' : 'Cerca'}</button></form>
+    ${TI.chiave() ? '' : '<p class="nota">Per cercare serve il codice qui sopra.</p>'}${esito}`);
+}
+const SEGUI = 'segui:';
+const chiaviSeguite = () => Object.keys(TI.scelti()).filter(k => k.startsWith(SEGUI));
+function seguiti() {
+  const p = TI.perPosizione(), t = TI.scelti();
+  const l = chiaviSeguite();
+  if (!l.length) return '';
+  return scheda('Titoli che segui', `<ul class="movimenti">${l.map(k => { const x = t[k], z = p[k];
+    return `<li><div><b>${esc(x.nome)}</b><small>${esc(x.sigla)}${z ? ` · chiusura del ${dataLunga(z.il.slice(0, 10))}` : ' · aspetto il prezzo'} <button class="mini" data-az="smetti-titolo" data-chiave="${esc(k)}">togli</button></small></div><span class="prezzo">${z ? z.prezzo.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + esc(x.valuta === 'EUR' || !x.valuta ? '€' : x.valuta) : '—'}</span></li>`; }).join('')}</ul>`);
 }
 
 function pInvestimenti() {
-  if (!stato.movimenti.length) return benvenuto();
+  verificaCodice();
   const I = A.inv, P = portafoglio(A, stato, PR.salvati(), TI.perPosizione());
   if (P.aperte.some(p => p.crypto)) aggiornaPrezzi();
-  aggiornaTitoli(P.aperte.filter(p => !p.crypto).map(p => p.chiave));
+  aggiornaTitoli([...P.aperte.filter(p => !p.crypto).map(p => p.chiave), ...chiaviSeguite()]);
   const versato = I.posizioni.reduce((s, p) => s + p.versato, 0);
   const pianoMese = I.posizioni.reduce((s, p) => s + p.pianoMese, 0);
   const anno = M.piuGiorni(A.oggi, -365);
@@ -469,13 +565,18 @@ function pInvestimenti() {
   const fondi = P.aperte.length ? `<ul class="posizioni">${P.aperte.map(p => {
     const diff = p.valore != null ? p.valore - p.costo : null;
     const peso = totPeso > 0 ? Math.max(0, Math.min(100, di(p) / totPeso * 100)) : 0;
-    return `<li><div class="testa"><b>${esc(p.nome)}</b><span>${Math.round(peso)}%</span></div>
+    const prezzo = p.auto ? p.auto.prezzo : null;
+    return `<li><div class="testa"><b>${esc(p.nome)}</b><span class="valore-titolo">${p.valore != null ? euro(p.valore) : '—'}</span></div>
+      ${diff != null ? `<p class="${colore(diff)} esito-titolo">${diff >= 0 ? 'Guadagno' : 'Perdita'} ${euro(Math.abs(diff))}${p.costo > 0 ? ` (${percentoTesto(diff / p.costo * 100)})` : ''}</p>` : '<p class="piccolo">Manca il valore di oggi.</p>'}
+      <small>${prezzo != null ? `Prezzo ${euro(prezzo)} · ` : ''}pagato ${euro(p.costo)}</small>
+      <details class="aiuto det" data-k="t-${esc(p.chiave)}"${aperte.has('t-' + p.chiave) ? ' open' : ''}><summary>Dettagli e valore a mano</summary>
       <div class="peso"><i style="width:${peso.toFixed(1)}%"></i></div>
-      <small>Pagato ${euro(p.costo)}${p.quote != null ? ` · ${p.quote.toLocaleString('it-IT', { maximumFractionDigits: 6 })} quote` : ''}${p.prezzoMedio ? ` · prezzo medio ${euro(p.prezzoMedio)}` : ''}</small>
+      <small>${Math.round(peso)}% del totale${p.quote != null ? ` · ${p.quote.toLocaleString('it-IT', { maximumFractionDigits: 6 })} quote` : ''}${p.prezzoMedio ? ` · prezzo medio ${euro(p.prezzoMedio)}` : ''}</small>
       <small>${p.ultimoPrezzo ? `Ultimo prezzo di una tua operazione: ${euro(p.ultimoPrezzo.prezzo)} il ${dataLunga(p.ultimoPrezzo.data)}` : ''}${p.isin ? ` · codice ${esc(p.isin)}` : ''}</small>
       <form data-form="valore" data-chiave="${esc(p.chiave)}" class="form in-linea"><label>Valore di oggi di questo fondo<input name="valore" inputmode="decimal" value="${campo(p.auto ? (stato.valori || {})[p.chiave] : p.valore)}" placeholder="€"></label><button class="btn piccolo">Ok</button></form>
-      ${diff == null ? avvisiValore(p.avvisi || []) : ''}${diff != null ? `<p class="${colore(diff)}">${diff >= 0 ? 'Guadagno' : 'Perdita'} ${euro(Math.abs(diff))}${p.costo > 0 ? ` (${percentoTesto(diff / p.costo * 100)})` : ''}</p><p class="nota">${p.auto && p.auto.sigla ? `Prezzo di chiusura del ${dataLunga(p.auto.il.slice(0, 10))}: ${euro(p.auto.prezzo)} (Alpha Vantage).` : p.auto ? `${PR.quandoPrezzo(p.auto.il)}: ${euro(p.auto.prezzo)} (<a href="https://coinpaprika.com" target="_blank" rel="noopener noreferrer">Powered by CoinPaprika</a>).` : `Scritto ${quando(p.valoreIl)}.`}</p>${avvisiValore(p.avvisi)}` : ''}${collegaTitolo(p)}</li>`;
-  }).join('')}</ul><p class="nota">Le percentuali sono ${P.aperte.every(x => x.valore != null) ? 'sul valore di oggi' : 'su quanto hai pagato'}.</p>` : '<p>Al momento non risultano fondi posseduti.</p>';
+      ${diff != null ? `<p class="nota">${p.auto && p.auto.sigla ? `Prezzo di chiusura del ${dataLunga(p.auto.il.slice(0, 10))}: ${euro(p.auto.prezzo)} (Alpha Vantage).` : p.auto ? `${PR.quandoPrezzo(p.auto.il)}: ${euro(p.auto.prezzo)} (<a href="https://coinpaprika.com" target="_blank" rel="noopener noreferrer">Powered by CoinPaprika</a>).` : `Scritto ${quando(p.valoreIl)}.`}</p>` : ''}
+      ${collegaTitolo(p)}</details>${avvisiValore(p.avvisi || [])}</li>`;
+  }).join('')}</ul>` : '<p>Non hai ancora titoli nei dati caricati. <a href="#dati">Carica il file di Trade Republic</a> per vederli qui.</p>';
   const venduti = P.chiuse.length ? `<h3>Venduti del tutto</h3>${P.chiuse.map(p => riga(esc(p.nome), p.realizzato != null ? conSegno(p.realizzato) : '—')).join('')}` : '';
   const noto = scheda('Cosa noto', cosaNoto(P, A, euro).map(o => `<h3>${o.titolo}</h3><p class="piccolo">${esc(o.testo)}</p>`).join('') + `<p class="avvertenza">${NON_CONSULENTE}</p>`);
   const intMesi = [...I.interessiMese.entries()].sort().slice(-12);
@@ -488,7 +589,18 @@ function pInvestimenti() {
       ${riga('se rende il 2% all\'anno', euro(r(2), true))}${riga('se rende il 5% all\'anno', euro(r(5), true))}${riga('se rende il 7% all\'anno', euro(r(7), true))}
       <p class="nota">Esempi di calcolo, non previsioni: i mercati possono anche scendere.</p>`);
   }
-  return `<p class="avvertenza">${NON_CONSULENTE}</p>` + scheda('Investimenti', riassunto) + scheda('Piano di accumulo', '<p class="piccolo">Il tuo piano di ora, esempi, quanto ti resta e domande per capire.</p><button class="btn" data-az="vai-piano">Apri</button>') + andamento + scheda('I tuoi fondi', fondi + venduti) + (P.aperte.some(p => !p.crypto) ? schedaTitoli() : '') + noto + grafInt + proiezione + consigliClaude();
+  const inBreve = !P.aperte.length ? '' : `<div class="tessere">
+      <div><small>Valgono oggi</small><b>${V ? euro(V.valore) : '—'}</b></div>
+      <div><small>${P.guadagno != null && P.guadagno < 0 ? 'Perdita' : 'Guadagno'}</small><b class="${P.guadagno != null ? colore(P.guadagno) : ''}">${P.guadagno != null ? conSegno(P.guadagno) : '—'}</b></div>
+    </div>`;
+  const gestisci = TI.chiave() ? voce('codice', 'Il codice dei prezzi', `<p class="piccolo">Il prezzo di chiusura si legge una volta al giorno. Al massimo 25 richieste al giorno.</p>${formCodice()}<button class="mini" data-az="togli-chiave-prezzi">togli il codice</button>`) : '';
+  return statoCodice() + ricercaTitolo(P.aperte) + scheda('I tuoi titoli', inBreve + fondi) + seguiti() +
+    voce('numeri', 'Tutti i numeri e valore totale a mano', riassunto + venduti) +
+    (andamento ? voce('andamento', 'Andamento nel tempo', andamento + grafInt + proiezione) : grafInt + proiezione ? voce('andamento', 'Andamento nel tempo', grafInt + proiezione) : '') +
+    voce('noto', 'Cosa noto', noto) +
+    voce('piano', 'Piano di accumulo', '<p class="piccolo">Il tuo piano di ora, esempi, quanto ti resta e domande per capire.</p><button class="btn" data-az="vai-piano">Apri</button>') +
+    voce('claude', 'Consigli di Claude', consigliClaude()) + gestisci +
+    `<p class="nota">Il codice resta solo su questo telefono. Ad Alpha Vantage arrivano le parole che cerchi e le sigle scelte, mai quanti titoli hai né quanto valgono.</p><p class="avvertenza">${NON_CONSULENTE}</p>`;
 }
 
 function consigliClaude() {
@@ -721,7 +833,7 @@ function pDati() {
       <p class="nota">Una volta al mese. Il file resta su questo telefono.</p>
       ${comeScaricare()}
       ${stato.demo ? '<button class="btn" data-az="togli-finti">Togli i dati finti</button>' : (stato.file.length || stato.movimenti.length ? '' : `<button class="btn" data-az="finti">Prova con dati finti</button>`)}`);
-  return carica +
+  return schedaPeriodo() + carica +
     voce('file', 'File caricati', files + stato.file.filter(f => f.riepilogo).map(f => `<h3>${esc(f.nome)}</h3>${bloccoRiepilogo(f.riepilogo, f.righe)}`).join('')) +
     (stato.movimenti.some(m => m.chi) ? voce('nome', 'I tuoi bonifici', `<p>${M.nomeTitolare(stato) ? `I bonifici da e verso <b>${esc(M.nomeTitolare(stato))}</b> sono soldi tuoi spostati («Trasferimento»).` : 'Dimmi quale nome è il tuo: i bonifici da e verso quel nome non conteranno come entrate o spese.'}</p>${sceltaNome()}`) : '') +
     (stato.file.some(f => f.controllo) ? voce('controllo', 'Controllo cifre', stato.file.filter(f => f.controllo).map(f => riquadroControllo(f.nome, f.controllo)).join('')) : '') +
@@ -942,7 +1054,7 @@ function salvaRisultati(risultati, errori, prima) {
     conferma(`<h2>Non c'è abbastanza spazio</h2><p>Il telefono non ha spazio per tenere tutti questi movimenti insieme. Non ho cambiato niente.</p><p>${esc(COME_DIVIDERE)}</p><button class="btn pri grande" data-az="chiudi-conferma">Ok, ho capito</button>`);
     return;
   }
-  location.hash = '#oggi'; disegna();
+  cifreDopo.clear(); location.hash = '#oggi'; disegna();
   if (!risultati.some(r => r.buoni.length)) {
     conferma(`<h2>Niente di nuovo</h2><p>Questi giorni sono già coperti dal file CSV, che è più preciso: non ho aggiunto niente.</p><button class="btn pri grande" data-az="chiudi-conferma">Ok, ho capito</button>`);
     return;
@@ -964,6 +1076,9 @@ function salvaRisultati(risultati, errori, prima) {
   conferma(`
     <h2>${verificati ? "Estratto letto" : "Estratto letto, con qualche dubbio"}</h2>
     <p class="grande-riga"><b>${tutti.length} movimenti</b>, <b>${nuovi} nuovi</b>, dal <b>${gmA(da)}</b> al <b>${gmA(a)}</b>${soloCsv ? '' : `, saldo <b>${saldoTesto}</b>`}</p>
+    <p class="${esitoCifre.domande.length || dubbi.length || risultati.some(r => r.controllo.stato === 'guarda') ? 'esito-dubbio' : 'esito-ok'}">${esitoCifre.domande.length ? `${esitoCifre.domande.length === 1 ? 'C\'è 1 cifra' : 'Ci sono ' + esitoCifre.domande.length + ' cifre'} da controllare: te la chiedo nella Home.` : esitoCifre.corrette.length ? `Ho corretto ${esitoCifre.corrette.length === 1 ? '1 cifra letta male' : esitoCifre.corrette.length + ' cifre lette male'}.` : dubbi.length || risultati.some(r => r.controllo.stato === 'guarda') ? 'Qualche riga da guardare: apri «Tutti i dettagli» qui sotto.' : 'Cifre controllate: nessun problema'}</p>
+    <div class="azioni-conferma"><button class="btn pri grande" data-az="chiudi-conferma">Va bene</button></div>
+    <details class="aiuto"><summary>Tutti i dettagli della lettura</summary>
     <p class="nota">${risultati.filter(r => r.buoni.length).map(r => esc(r.nome)).join(', ')} — il file non è stato salvato né mandato da nessuna parte.</p>
     ${verificati ? `<p class="esito-ok">${soloCsv ? 'Controllo fatto: date, doppioni, importi e tipi sono a posto.' : 'Controllo fatto: ogni importo torna con il saldo scritto nell\'estratto.'}</p>` : ''}
     ${risultati.map(r => r.buoni.length ? bloccoConti(r) : '').join('')}
@@ -984,8 +1099,8 @@ function salvaRisultati(risultati, errori, prima) {
     <h3>Primi movimenti letti</h3>
     <ul class="movimenti">${primi.map(m => `<li><div><b>${esc(M.nomeBello(m.descr) || m.tipo || 'Movimento')}</b><small>${gm(m.data)}${m.tipo ? ' · ' + esc(m.tipo) : ''}</small></div><span class="${m.importo < 0 ? 'neg' : 'pos'}">${euroSegno(m.importo)}</span></li>`).join('')}</ul>
     ${tutti.length > primi.length ? `<p class="nota">…e altri ${tutti.length - primi.length}.</p>` : ''}
+    </details>
     <div class="azioni-conferma">
-      <button class="btn pri grande" data-az="chiudi-conferma">Va bene</button>
       <button class="btn" data-az="annulla-caricamento">Annulla questo caricamento</button>
     </div>`);
 }
@@ -1009,6 +1124,11 @@ function annullaCaricamento() {
   avviso('Caricamento annullato: i dati sono tornati come prima.');
 }
 
+function segui() {
+  if (!daAbbinare) return;
+  TI.scegli(SEGUI + daAbbinare.sigla, daAbbinare.sigla, daAbbinare.nome, daAbbinare.valuta);
+  daAbbinare = null; delete ricerche.alto; disegna(); avviso('Aggiunto ai titoli che segui.');
+}
 function caricaFinti() {
   const ieri = M.piuGiorni(M.oggiISO(), -1);
   const lista = estrattoFinto(ieri, 12).map((m, i) => ({ ...m, id: 'finto-' + i, ord: i, fonte: 'finto' }));
@@ -1031,6 +1151,19 @@ document.addEventListener('click', e => {
   else if (az === 'extra-ok') rispostaExtra(b.dataset.id, M.EXTRA);
   else if (az === 'extra-stipendio') rispostaExtra(b.dataset.id, 'Stipendio');
   else if (az === 'chiudi-conferma') chiudiConferma();
+  else if (az === 'cifra-si') { const m = stato.movimenti.find(x => x.id === b.dataset.id); if (m) m.cifraOk = true; scrivoCifra = null; salva(); disegna(); }
+  else if (az === 'cifra-no') { scrivoCifra = b.dataset.id; disegna(); const i = document.querySelector('[data-form="cifra"] input'); if (i) i.focus(); }
+  else if (az === 'cifra-dopo') { cifreDopo.add(b.dataset.id); scrivoCifra = null; disegna(); }
+  else if (az === 'incolla-codice') incollaCodice();
+  else if (az === 'aggiungi-titolo') {
+    const x = { sigla: b.dataset.sigla, nome: b.dataset.nome, valuta: b.dataset.valuta };
+    const liberi = x.valuta === 'EUR' ? portafoglio(A, stato).aperte.filter(p => !p.crypto && p.quote && !TI.scelti()[p.chiave]) : [];
+    daAbbinare = x; if (liberi.length) disegna(); else segui();
+  }
+  else if (az === 'abbina-titolo') { if (daAbbinare) { TI.scegli(b.dataset.chiave, daAbbinare.sigla, daAbbinare.nome); daAbbinare = null; delete ricerche.alto; disegna(); avviso('Aggiunto: il prezzo arriva tra un attimo.'); } }
+  else if (az === 'segui-titolo') segui();
+  else if (az === 'smetti-titolo') { TI.scegli(b.dataset.chiave, null); disegna(); }
+  else if (az === 'a-mano') { aperte.add('numeri'); disegna(); const i = document.querySelector('[data-form="valore-totale"] input'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); } else avviso('Prima carica il file di Trade Republic in «Dati».'); }
   else if (az === 'chiudi-novita') chiudiNovita();
   else if (az === 'interrompi') { if (inLettura) inLettura.annullato = true; b.textContent = 'Mi fermo…'; b.disabled = true; }
   else if (az === 'salva-sicure') { if (inSospeso) salvaRisultati(inSospeso.risultati, inSospeso.errori, inSospeso.prima); }
@@ -1047,7 +1180,7 @@ document.addEventListener('click', e => {
   else if (az === 'annulla-risposta') annullaRisposta();
   else if (az === 'dimentica') dimentica(b.dataset.chiave, b.dataset.verso);
   else if (az === 'togli-finti') { if (confirm('Tolgo i dati finti?')) { stato = vuotoConRisposte(stato); ultimaRisposta = null; salva(); disegna(); } }
-  else if (az === 'filtro') { filtroCat = b.dataset.catF === filtroCat ? '' : b.dataset.catF; disegna(); }
+  else if (az === 'filtro') { filtroCat = b.dataset.catF === filtroCat ? '' : b.dataset.catF; if (filtroCat) aperte.add('mov'); disegna(); }
   else if (az === 'togli') { stato.movimenti = stato.movimenti.filter(m => m.id !== b.dataset.id); salva(); disegna(); }
   else if (az === 'togli-obiettivo') { stato.obiettivi = stato.obiettivi.filter(o => o.id !== b.dataset.id); salva(); disegna(); }
   else if (az === 'esporta') {
@@ -1088,7 +1221,7 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const d = Object.fromEntries(new FormData(f));
   const tipo = f.dataset.form;
-  if (tipo === 'cerca-titolo') { if (String(d.testo || '').trim()) cercaTitolo(f.dataset.chiave, String(d.testo).trim()); return; }
+  if (tipo === 'cerca-titolo') { if (String(d.testo || '').trim()) daAbbinare = null; cercaTitolo(f.dataset.chiave, String(d.testo).trim()); return; }
   if (tipo === 'chiave-archivio') {
     const k = String(d.chiave || '').trim();
     if (!PR.chiaveValida(k)) return avviso('Serve una chiave che comincia con «github_pat_» (quella a permessi limitati).');
@@ -1098,8 +1231,15 @@ document.addEventListener('submit', e => {
   if (tipo === 'chiave-prezzi') {
     const k = String(d.chiave || '').trim();
     if (!TI.codiceValido(k)) return avviso('Non sembra un codice di Alpha Vantage (solo lettere e numeri).');
-    if (!TI.salvaChiave(k)) return avviso('Non riesco a salvare il codice.');
-    erroreTitoli = ''; fermoTitoli = 0; disegna(); return avviso('Codice salvato solo su questo telefono.');
+    return salvaCodice(k);
+  }
+  if (tipo === 'cifra') {
+    const v = numero(d.importo), m = stato.movimenti.find(x => x.id === f.dataset.id);
+    if (v == null || !m) return avviso('Scrivi un numero.');
+    if (m.originale == null) m.originale = m.importo;
+    // il segno resta quello di prima, salvo che tu scriva + o -
+    const segno = /^\s*[+-]/.test(d.importo) ? Math.sign(v) : Math.sign(m.importo) || -1;
+    m.importo = arr(Math.abs(v) * segno); m.corretta = 'scritta da te'; m.cifraOk = true; scrivoCifra = null; salva(); disegna(); return avviso('Cifra salvata.');
   }
   if (tipo === 'scrivi') { if (String(d.testo || '').trim()) scrivi(f.dataset.id, String(d.testo)); return; }
   if (tipo === 'saldo') { const v = numero(d.saldo); if (v == null) return avviso('Scrivi un numero.'); stato.saldoManuale = { valore: v, data: M.oggiISO(), il: Date.now() }; avviso('Saldo salvato.'); }

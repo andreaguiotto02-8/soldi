@@ -7,7 +7,7 @@ import { controllaCifre } from './controllo.js';
 import { leggiFile, SOGLIA_IMPORTO, COME_DIVIDERE } from './lettori.js';
 import { estrattoFinto } from './finti.js';
 import { NOMI_GENERE } from './trcsv.js';
-import { portafoglio, cosaNoto } from './portafoglio.js';
+import { portafoglio, cosaNoto, riepilogoTitoli } from './portafoglio.js';
 import { linee, colonne, attivaGrafici } from './grafici.js';
 import { interpreta, categoriePer } from './testo.js';
 import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from './consigli.js';
@@ -19,7 +19,7 @@ import * as TI from './titoli.js';
 import { controllaTutto, periodiPerFonte } from './cifre.js';
 import * as FI from './fisse.js';
 
-export const VERSIONE = '1.18.0';
+export const VERSIONE = '1.18.1';
 // solo per le prove: riaccende le vecchie domande sui negozi (nell'app vera sono spente)
 if (new URLSearchParams(location.search).has('chiedi')) M.OPZIONI.chiediNegozi = true;
 // Prima di ANALISI_DAL l'app raccoglie e ordina i dati senza chiedere nulla e senza giudizi (decisione di Otto, 9/12/2026).
@@ -651,7 +651,12 @@ function pInvestimenti() {
       <div><small>${P.guadagno != null && P.guadagno < 0 ? 'Perdita' : 'Guadagno'}</small><b class="${P.guadagno != null ? colore(P.guadagno) : ''}">${P.guadagno != null ? conSegno(P.guadagno) : '—'}</b></div>
     </div>`;
   const gestisci = TI.chiave() ? voce('codice', 'Il codice dei prezzi', `<p class="piccolo">Il prezzo di chiusura si legge una volta al giorno. Al massimo 25 richieste al giorno.</p>${formCodice()}<button class="mini" data-az="togli-chiave-prezzi">togli il codice</button>`) : '';
-  return statoCodice() + ricercaTitolo(P.aperte) + scheda('I tuoi titoli', inBreve + fondi) + seguiti() +
+  const ultimaFile = stato.file.map(f => f.ultima || f.a || '').sort().pop() || null;
+  const fine = [A.fineDati || '', ultimaFile || ''].sort().pop() || null;
+  const arrivaFino = fine && M.giorniTra(fine, A.oggi) >= 2 ? `<p class="esito-dubbio"><b>L'estratto arriva fino al ${dataLunga(fine)}</b>: carica uno più recente. <a href="#dati">Carica</a></p>` : '';
+  const regali = P.regali.length ? scheda('Regalo/bonus', `<p class="piccolo">Questi titoli non sono investimenti scelti da te: sembrano regali o bonus di Trade Republic, e non li conto nei tuoi investimenti.</p><ul class="posizioni">${P.regali.map(g => `<li><div class="testa"><b>${esc(g.nome)}</b><span class="valore-titolo">${g.valore ? euro(g.valore) : '—'}</span></div><small>${g.probabile ? 'Importo piccolissimo, probabilmente un regalo o un bonus.' : 'Nel file è scritto come regalo o bonus.'}${g.movs[0] && (g.movs[0].tipoTR || g.movs[0].nota) ? ' Nel file: tipo ' + esc(g.movs[0].tipoTR || '—') + (g.movs[0].nota ? ', «' + esc(g.movs[0].nota) + '»' : '') + '.' : ''}</small></li>`).join('')}</ul>`) : '';
+  const letto = voce('letto', 'Cosa ho letto dall\'estratto', bloccoTitoli(riepilogoTitoli(A.movs, stato.file.flatMap(f => f.nonCapite || []), ultimaFile)));
+  return arrivaFino + statoCodice() + ricercaTitolo(P.aperte) + scheda('I tuoi titoli', inBreve + fondi) + regali + seguiti() + letto +
     voce('numeri', 'Tutti i numeri e valore totale a mano', riassunto + venduti) +
     (andamento ? voce('andamento', 'Andamento nel tempo', andamento + grafInt + proiezione) : grafInt + proiezione ? voce('andamento', 'Andamento nel tempo', grafInt + proiezione) : '') +
     voce('noto', 'Cosa noto', noto) +
@@ -1105,7 +1110,7 @@ function salvaRisultati(risultati, errori, prima) {
       const { dubbio, pagina, ...pulito } = m; // si tiene solo ciò che serve
       stato.movimenti.push({ ...pulito, ord: ordBase + m.ord, lv: LETTORE, cid });
     }
-    if (r.buoni.length) stato.file.push({ nome: r.nome, da: r.da, a: r.a, n: r.buoni.length, il: new Date().toISOString(), cid, controllo: r.controllo, riepilogo: r.riepilogo, righe: r.info.nRighe });
+    if (r.buoni.length) stato.file.push({ nome: r.nome, da: r.da, a: r.a, n: r.buoni.length, il: new Date().toISOString(), cid, controllo: r.controllo, riepilogo: r.riepilogo, righe: r.info.nRighe, nonCapite: (r.info.nonCapite || []).slice(0, 40), ultima: r.info.ultimaData || null });
   }
   if (!salva()) {
     // memoria del telefono piena: si torna indietro, senza lasciare mezzi dati
@@ -1136,7 +1141,7 @@ function salvaRisultati(risultati, errori, prima) {
   conferma(`
     <h2>${verificati ? "Estratto letto" : "Estratto letto, con qualche dubbio"}</h2>
     <p class="grande-riga"><b>${tutti.length} movimenti</b>, <b>${nuovi} nuovi</b>, dal <b>${gmA(da)}</b> al <b>${gmA(a)}</b>${soloCsv ? '' : `, saldo <b>${saldoTesto}</b>`}</p>
-    ${rigaAcquisti(tutti)}
+    ${bloccoTitoli(riepilogoTitoli(tutti, risultati.flatMap(r => r.info.nonCapite || []), risultati.map(r => r.info.ultimaData || '').sort().pop() || null))}
     <p class="${esitoCifre.domande.length || dubbi.length || risultati.some(r => r.controllo.stato === 'guarda') ? 'esito-dubbio' : 'esito-ok'}">${esitoCifre.domande.length ? `${esitoCifre.domande.length === 1 ? 'C\'è 1 cifra' : 'Ci sono ' + esitoCifre.domande.length + ' cifre'} da controllare: te la chiedo nella Home.` : esitoCifre.corrette.length ? `Ho corretto ${esitoCifre.corrette.length === 1 ? '1 cifra letta male' : esitoCifre.corrette.length + ' cifre lette male'}.` : dubbi.length || risultati.some(r => r.controllo.stato === 'guarda') ? 'Qualche riga da guardare: apri «Tutti i dettagli» qui sotto.' : 'Cifre controllate: nessun problema'}</p>
     <div class="azioni-conferma"><button class="btn pri grande" data-az="chiudi-conferma">Va bene</button></div>
     <details class="aiuto"><summary>Tutti i dettagli della lettura</summary>
@@ -1156,7 +1161,7 @@ function salvaRisultati(risultati, errori, prima) {
     ${mancante.length ? `<div class="esito-dubbio"><ul class="punti">${mancante.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '<p class="esito-ok">Niente: ho letto tutte le righe e non ci sono avvisi.</p>'}
     ${avvisi.map(t => `<p class="esito-dubbio">${esc(t)}</p>`).join('')}
     ${sostituiti ? `<p class="nota">Ho rimesso a posto ${sostituiti} movimenti dello stesso periodo che erano stati letti prima in modo meno preciso.</p>` : ''}
-    ${dubbi.length ? `<div class="esito-dubbio"><b>Non sono sicuro di ${dubbi.length === 1 ? 'questa riga' : 'queste ' + dubbi.length + ' righe'}</b>: le ho lasciate fuori, così i totali non sono falsati. Se servono, scrivile a mano da «Oggi».${elencoDubbi(dubbi)}</div>` : ''}
+    ${dubbi.length ? `<div class="esito-dubbio"><b>Righe non capite: ${dubbi.length}</b> (non sono sicuro di ${dubbi.length === 1 ? 'questa riga' : 'queste righe'}): le ho lasciate fuori, così i totali non sono falsati. Se servono, scrivile a mano da «Oggi».${elencoDubbi(dubbi)}</div>` : ''}
     <h3>Primi movimenti letti</h3>
     <ul class="movimenti">${primi.map(m => `<li><div><b>${esc(M.nomeBello(m.descr) || m.tipo || 'Movimento')}</b><small>${gm(m.data)}${m.tipo ? ' · ' + esc(m.tipo) : ''}</small></div><span class="${m.importo < 0 ? 'neg' : 'pos'}">${euroSegno(m.importo)}</span></li>`).join('')}</ul>
     ${tutti.length > primi.length ? `<p class="nota">…e altri ${tutti.length - primi.length}.</p>` : ''}
@@ -1165,11 +1170,16 @@ function salvaRisultati(risultati, errori, prima) {
       <button class="btn" data-az="annulla-caricamento">Annulla questo caricamento</button>
     </div>`);
 }
-function rigaAcquisti(tutti) {
-  const b = tutti.filter(m => m.genere === 'acquisto'), v = tutti.filter(m => m.genere === 'vendita');
-  const eur = l => l.reduce((s, m) => s + Math.abs(m.importo), 0);
-  const testo = b.length ? `Acquisti letti: <b>${b.length}</b>, per <b>${euro(eur(b))}</b> investiti` : 'Acquisti letti: <b>nessuno</b>';
-  return `<p class="grande-riga">${testo}${v.length ? ` (vendite: ${v.length}, ${euro(eur(v))})` : ''}</p>`;
+// Cosa ho letto sui titoli: ultima data, acquisti, vendite, euro investiti, elenco titoli, regali/bonus, righe non capite.
+function bloccoTitoli(R) {
+  const n = R.nonCapite || [];
+  const titoli = R.titoli.length ? `<ul class="punti">${R.titoli.map(t => `<li>${esc(t.nome)}${t.isin ? ' <small>' + esc(t.isin) + '</small>' : ''}: ${t.nA} ${t.nA === 1 ? 'acquisto' : 'acquisti'}, ${euro(t.eA)}${t.nV ? `; ${t.nV} ${t.nV === 1 ? 'vendita' : 'vendite'}, ${euro(t.eV)}` : ''}</li>`).join('')}</ul>` : '<p class="piccolo">Nessun titolo trovato.</p>';
+  const regali = R.regali.length ? `<div class="esito-dubbio"><b>Regalo/bonus</b> (non è un investimento scelto da te)<ul class="punti">${R.regali.map(g => `<li>${esc(g.nome)}${g.euro ? ' · ' + euro(g.euro) : ''}${g.probabile ? ' · importo piccolissimo: probabilmente un regalo o un bonus di Trade Republic' : ''}${g.tipoTR || g.nota ? `<br><small>nel file: tipo ${esc(g.tipoTR || '—')}${g.nota ? ', descrizione «' + esc(g.nota) + '»' : ''}</small>` : ''}</li>`).join('')}</ul></div>` : '';
+  const capite = n.length ? `<div class="esito-dubbio"><b>Righe non capite: ${n.length}</b> (le ho tenute da parte, non spariscono)<ul class="punti">${n.slice(0, 15).map(r => `<li>riga ${r.riga}${r.data ? ' · ' + gm(r.data) : ''} · ${esc(r.tipo)} · ${esc(M.nomeBello(r.descr))}${r.importo != null ? ' · ' + euroSegno(r.importo) : ''}<br><small>${esc(r.motivo)}</small></li>`).join('')}</ul>${n.length > 15 ? `<p class="nota">…e altre ${n.length - 15}.</p>` : ''}</div>` : '<p class="nota">Righe non capite: 0.</p>';
+  return `<div class="blocco-titoli">
+    <p class="grande-riga">Ultima data letta: <b>${R.ultima ? dataLunga(R.ultima) : 'nessuna'}</b></p>
+    <p class="grande-riga">Acquisti: <b>${R.nA}</b> · Vendite: <b>${R.nV}</b> · Euro investiti: <b>${euro(R.eA)}</b>${R.nV ? ` (venduti per ${euro(R.eV)})` : ''}</p>
+    <h3>Titoli trovati</h3>${titoli}${regali}${capite}</div>`;
 }
 function notaIntesa(cid) {
   const l = stato.movimenti.filter(m => m.cid === cid && !m.genere && m.cat === M.DA_INTESA);

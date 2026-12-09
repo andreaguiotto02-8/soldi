@@ -18,7 +18,7 @@ import * as PR from './prezzi.js';
 import * as TI from './titoli.js';
 import { controllaTutto, periodiPerFonte } from './cifre.js';
 
-export const VERSIONE = '1.17.0';
+export const VERSIONE = '1.17.1';
 // solo per le prove: riaccende le vecchie domande sui negozi (nell'app vera sono spente)
 if (new URLSearchParams(location.search).has('chiedi')) M.OPZIONI.chiediNegozi = true;
 // Prima di ANALISI_DAL l'app raccoglie e ordina i dati senza chiedere nulla e senza giudizi (decisione di Otto, 9/12/2026).
@@ -161,7 +161,7 @@ function caselle() {
   const P = portafoglio(A, stato, PR.salvati(), TI.perPosizione());
   return `<div class="caselle">
     ${casella('spese', 'Spese', r ? euro(r.spese, true) : '—', r ? nomeMese(r.mese) : 'nessuna spesa')}
-    ${casella('investimenti', 'Investimenti', P.attuale ? euro(P.attuale.valore, true) : euro(P.costo, true), P.attuale ? `<span class="${colore(P.guadagno)}">${conSegno(P.guadagno)}</span>` : 'pagati')}
+    ${casella('investimenti', 'Investimenti', P.attuale ? euro(P.attuale.valore, true) : euro(P.investito, true), P.attuale ? `<span class="${colore(P.guadagno)}">${conSegno(P.guadagno)}</span>` : 'investiti')}
     ${casella('budget', 'Budget', analisi() && A.perGiorno != null ? euro(A.perGiorno, true) : '—', analisi() ? 'al giorno' : 'da fine dicembre')}
     ${casella('impara', 'Impara', 'Lezioni', 'soldi in parole semplici')}</div>`;
 }
@@ -545,12 +545,13 @@ function pInvestimenti() {
   const V = P.attuale;
   const riassunto = !P.aperte.length && !P.chiuse.length ? '<p>Nell\'estratto conto non ho trovato acquisti.</p>' : `
     <div class="tessere">
+      <div><small>Investito</small><b>${euro(P.investito)}</b></div>
       <div><small>Valore attuale</small><b>${V ? euro(V.valore) : '—'}</b></div>
       <div><small>Pagato per quello che hai</small><b>${euro(P.costo)}</b></div>
       <div><small>${P.guadagno != null && P.guadagno < 0 ? 'Perdita' : 'Guadagno'} non incassato</small><b class="${P.guadagno != null ? colore(P.guadagno) : ''}">${P.guadagno != null ? conSegno(P.guadagno) : '—'}</b></div>
       <div><small>In percentuale</small><b class="${P.percento != null ? colore(P.percento) : ''}">${P.percento != null ? percentoTesto(P.percento) : '—'}</b></div>
     </div>
-    ${V ? `<p class="nota">${V.auto ? 'Somma dei fondi: dove c\'è il prezzo automatico uso quello, il resto è scritto da te.' : `Valore scritto da te ${quando(V.il)} (${V.come === 'totale' ? 'totale' : 'somma dei fondi'}).`}</p>${avvisiValore(V.avvisi)}` : '<p class="esito-dubbio">Non ho il valore di oggi di tutto. Scrivi qui sotto quanto valgono oggi i tuoi investimenti (lo leggi su Trade Republic).</p>'}
+    ${V ? `<p class="nota">${V.auto ? 'Somma dei fondi: dove c\'è il prezzo automatico uso quello, il resto è scritto da te.' : `Valore scritto da te ${quando(V.il)} (${V.come === 'totale' ? 'totale' : 'somma dei fondi'}).`}</p>${avvisiValore(V.avvisi)}` : '<p class="esito-dubbio"><b>Valore di oggi non inserito.</b> Hai investito ' + euro(P.investito) + ' (acquisti meno vendite). Scrivi qui sotto quanto valgono oggi i tuoi investimenti (lo leggi su Trade Republic).</p>'}
     <form data-form="valore-totale" class="form in-linea"><label>Valore di oggi di tutti gli investimenti<input name="valore" inputmode="decimal" value="${campo(stato.valoreTotale && stato.valoreTotale.valore)}" placeholder="€"></label><button class="btn piccolo">Ok</button></form>
     ${riga('Versato in tutto (acquisti)', euro(P.comprato))}${riga('Rientrato dalle vendite', euro(P.incassato))}
     ${riga('Guadagno incassato con le vendite', P.completo ? conSegno(P.realizzato) : 'non calcolabile')}
@@ -1086,6 +1087,7 @@ function salvaRisultati(risultati, errori, prima) {
   conferma(`
     <h2>${verificati ? "Estratto letto" : "Estratto letto, con qualche dubbio"}</h2>
     <p class="grande-riga"><b>${tutti.length} movimenti</b>, <b>${nuovi} nuovi</b>, dal <b>${gmA(da)}</b> al <b>${gmA(a)}</b>${soloCsv ? '' : `, saldo <b>${saldoTesto}</b>`}</p>
+    ${rigaAcquisti(tutti)}
     <p class="${esitoCifre.domande.length || dubbi.length || risultati.some(r => r.controllo.stato === 'guarda') ? 'esito-dubbio' : 'esito-ok'}">${esitoCifre.domande.length ? `${esitoCifre.domande.length === 1 ? 'C\'è 1 cifra' : 'Ci sono ' + esitoCifre.domande.length + ' cifre'} da controllare: te la chiedo nella Home.` : esitoCifre.corrette.length ? `Ho corretto ${esitoCifre.corrette.length === 1 ? '1 cifra letta male' : esitoCifre.corrette.length + ' cifre lette male'}.` : dubbi.length || risultati.some(r => r.controllo.stato === 'guarda') ? 'Qualche riga da guardare: apri «Tutti i dettagli» qui sotto.' : 'Cifre controllate: nessun problema'}</p>
     <div class="azioni-conferma"><button class="btn pri grande" data-az="chiudi-conferma">Va bene</button></div>
     <details class="aiuto"><summary>Tutti i dettagli della lettura</summary>
@@ -1113,6 +1115,12 @@ function salvaRisultati(risultati, errori, prima) {
     <div class="azioni-conferma">
       <button class="btn" data-az="annulla-caricamento">Annulla questo caricamento</button>
     </div>`);
+}
+function rigaAcquisti(tutti) {
+  const b = tutti.filter(m => m.genere === 'acquisto'), v = tutti.filter(m => m.genere === 'vendita');
+  const eur = l => l.reduce((s, m) => s + Math.abs(m.importo), 0);
+  const testo = b.length ? `Acquisti letti: <b>${b.length}</b>, per <b>${euro(eur(b))}</b> investiti` : 'Acquisti letti: <b>nessuno</b>';
+  return `<p class="grande-riga">${testo}${v.length ? ` (vendite: ${v.length}, ${euro(eur(v))})` : ''}</p>`;
 }
 function notaIntesa(cid) {
   const l = stato.movimenti.filter(m => m.cid === cid && !m.genere && m.cat === M.DA_INTESA);

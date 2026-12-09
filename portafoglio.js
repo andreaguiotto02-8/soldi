@@ -1,7 +1,7 @@
 // Investimenti: quote, costo, guadagni e valore. Solo calcoli sul telefono.
 // Per le crypto il prezzo arriva da prezzi.js, per ETF e azioni da titoli.js (codice personale); altrimenti il valore lo scrive il proprietario.
 'use strict';
-import { mese, giorniTra, piuMesi, piuGiorni } from './motore.js';
+import { mese, giorniTra, piuMesi, piuGiorni, classifica, nomeTitolo } from './motore.js';
 import { cryptoDi, vecchio } from './prezzi.js';
 import { vecchio as titoloVecchio } from './titoli.js';
 
@@ -106,7 +106,7 @@ export function portafoglio(A, stato, prezzi = {}, titoli = {}) {
     aperte, chiuse, costo, attuale, guadagno, percento: guadagno != null && costo > 0 ? guadagno / costo * 100 : null,
     investito: Math.max(0, A.inv.posizioni.reduce((s, p) => s + p.versato, 0)), comprato: somma(tutte, p => p.comprato), incassato: somma(tutte, p => p.incassato),
     realizzato: somma(tutte, p => p.realizzato), commissioni: somma(tutte, p => p.commissioni), tasse: somma(tutte, p => p.tasse),
-    saveback, completo: tutte.every(p => p.completo), mesi: andamento(tutte, A.oggi)
+    saveback, completo: tutte.every(p => p.completo), mesi: andamento(tutte, A.oggi), regali: A.inv.regali || []
   };
 }
 
@@ -158,4 +158,31 @@ export function cosaNoto(P, A, euro) {
   dice('Guadagno incassato e non incassato', `Incassato è quello delle vendite già fatte${P.completo ? ` (finora ${euro(P.realizzato)})` : ''}. Non incassato è quello di ciò che possiedi ancora: sale e scende finché non vendi.`);
   dice('Da ricordare', 'Come è andata in passato non garantisce come andrà in futuro. Si può anche perdere.');
   return out;
+}
+
+// «Cosa ho letto»: ultima data, acquisti e vendite, euro investiti, titoli trovati, regali/bonus. Funziona sia sulle righe appena lette sia su quelle salvate.
+export function riepilogoTitoli(movs, nonCapite = [], ultimaFile = null) {
+  let ultima = ultimaFile || null, nA = 0, nV = 0, eA = 0, eV = 0;
+  const tit = new Map(), regali = [];
+  for (const m of movs) {
+    if (m.fonte === 'manuale') continue;
+    if (m.data && (!ultima || m.data > ultima)) ultima = m.data;
+    const gruppo = m.gruppo || classifica({ ...m }, {}, {}, new Set(), null).gruppo;
+    const tipo = m.genere === 'acquisto' || m.genere === 'vendita' || m.genere === 'regalo' ? m.genere
+      : gruppo === 'investimento' ? (m.importo < 0 ? 'acquisto' : 'vendita') : gruppo === 'regalo' ? 'regalo' : null;
+    if (!tipo) continue;
+    const isin = m.isin || (String(m.descr || '').match(/\b([A-Z]{2}[A-Z0-9]{9}\d)\b/) || [])[1] || null;
+    const nome = nomeTitolo({ ...m, isin }) || m.tipo || 'Titolo';
+    const k = isin || nome.toLowerCase();
+    if (tipo === 'regalo') { regali.push({ nome, isin, euro: Math.abs(m.importo) || m.valore || 0, data: m.data, tipoTR: m.tipoTR || m.tipo || '', nota: m.nota || '', probabile: false }); continue; }
+    if (!tit.has(k)) tit.set(k, { nome, isin, nA: 0, nV: 0, eA: 0, eV: 0, piano: false });
+    const t = tit.get(k), e = Math.abs(m.importo);
+    if (tipo === 'acquisto') { t.nA++; t.eA += e; if (/piano|savings|sparplan|saveback|round/i.test((m.tipo || '') + ' ' + (m.descr || ''))) t.piano = true; } else { t.nV++; t.eV += e; }
+  }
+  const titoli = [];
+  for (const t of tit.values()) {
+    if (t.nA === 1 && !t.nV && t.eA < 1 && !t.piano) { regali.push({ nome: t.nome, isin: t.isin, euro: t.eA, data: null, tipoTR: '', nota: '', probabile: true }); continue; }
+    nA += t.nA; nV += t.nV; eA += t.eA; eV += t.eV; titoli.push(t);
+  }
+  return { ultima, nA, nV, eA, eV, titoli, regali, nonCapite };
 }

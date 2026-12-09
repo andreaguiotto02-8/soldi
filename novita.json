@@ -1,5 +1,15 @@
 [
  {
+  "ver": "1.20.0",
+  "il": "2026-12-09",
+  "cosa": [
+   "Spese fisse: ora riconosco i pagamenti anche se il nome è scritto in modi diversi (maiuscole, codici, numeri, PayPal o Revolut davanti), con importi un po' diversi, ogni 28-35 giorni e anche gli abbonamenti annuali. Bastano 2 pagamenti per metterli in «Forse fisso».",
+   "Se non trovo niente, la schermata te lo dice in una riga («Ho cercato in N operazioni...») e ti mostra comunque i possibili candidati.",
+   "Investimenti: una riga dice se i prezzi si aggiornano da soli e, se no, perché (codice mancante o non valido, limite del giorno, titolo non trovato). Le crypto si aggiornano da sole; ETF e azioni con il codice gratuito, una volta al giorno quando apri l'app.",
+   "Nuovo tasto «Trova i simboli»: cerca da solo il simbolo dei tuoi titoli. Per gli ETF europei che il servizio gratuito non ha, resta il valore scritto a mano."
+  ]
+ },
+ {
   "ver": "1.19.1",
   "il": "2026-12-09",
   "cosa": [

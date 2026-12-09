@@ -19,7 +19,7 @@ import * as TI from './titoli.js';
 import { controllaTutto, periodiPerFonte } from './cifre.js';
 import * as FI from './fisse.js';
 
-export const VERSIONE = '1.18.1';
+export const VERSIONE = '1.19.0';
 // solo per le prove: riaccende le vecchie domande sui negozi (nell'app vera sono spente)
 if (new URLSearchParams(location.search).has('chiedi')) M.OPZIONI.chiediNegozi = true;
 // Prima di ANALISI_DAL l'app raccoglie e ordina i dati senza chiedere nulla e senza giudizi (decisione di Otto, 9/12/2026).
@@ -76,12 +76,12 @@ function avvisoVecchi(v) {
 // Un solo elenco di voci: barra in alto sul PC, barra in basso con icone sul telefono (DESIGN.md §11.1).
 const SEZIONI = [
   { id: 'oggi', nome: 'Home', icona: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>' },
-  { id: 'spese', nome: 'Spese', icona: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>' },
   { id: 'investimenti', nome: 'Investimenti', icona: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>' },
+  { id: 'fisse', nome: 'Fisse', icona: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>' },
   { id: 'altro', nome: 'Altro', icona: '<path d="M4 7h16M4 12h16M4 17h16"/>' }
 ];
-// le altre pagine si aprono da «Altro» (e Budget e Impara anche dalla Home)
-const NEL_MENU = ['budget', 'impara', 'fisse', 'domande', 'obiettivi', 'dati'];
+// le altre pagine si aprono da «Altro»
+const NEL_MENU = ['spese', 'budget', 'impara', 'domande', 'obiettivi', 'dati'];
 function disegnaMenu(v) {
   const n = A.domande.length;
   const num = s => s.id === 'altro' && n ? `<i class="num" aria-label="${n} da rispondere">${n > 99 ? '99+' : n}</i>` : '';
@@ -97,7 +97,7 @@ export function disegna() {
   disegnaMenu(NEL_MENU.includes(v) ? 'altro' : v);
   document.getElementById('banner-finti').hidden = !stato.demo;
   const pagine = { fisse: pFisse, budget: pBudget, impara: pImpara, oggi: pOggi, spese: pSpese, domande: pDomande, investimenti: pInvestimenti, obiettivi: pObiettivi, dati: pDati, altro: pAltro };
-  main().innerHTML = avvisoVecchi(v) + pagine[v]();
+  main().innerHTML = (v === 'dati' ? avvisoVecchi(v) : '') + (NEL_MENU.includes(v) ? '<a class="indietro" href="#altro">‹ Altro</a>' : '') + pagine[v]();
   attivaGrafici(main());
   if (v === 'dati') mostraNovita();
 }
@@ -156,60 +156,81 @@ function schedaPeriodo() {
   const da = f.map(x => x.da).sort()[0], al = f.map(x => x.a).sort().pop();
   return `<div class="periodo-dati"><p><b>Dati dal ${dataLunga(da)} al ${dataLunga(al)}</b></p>${f.map(x => `<small>${x.nome}: dal ${gmA(x.da)} al ${gmA(x.a)}</small>`).join('')}</div>`;
 }
-const casella = (id, nome, numero, sotto) => `<a class="casella" href="#${id}"><span>${nome}</span><b>${numero}</b><small>${sotto}</small></a>`;
-function caselle() {
-  const r = A.mesi.filter(x => x.spese > 0).pop();
+// ---------- HOME: solo 4 blocchi grandi ----------
+// 1 Quanto ho investito · 2 Spese fisse al mese · 3 Quanto posso spendere · 4 Da controllare (solo se serve). Il resto è sotto «Altro».
+const grande = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' €';
+const blocco = (href, etichetta, numero, sotto, extra = '') => `<a class="blocco" href="#${href}"><span class="et">${etichetta}</span><b class="gran">${numero}</b><small>${sotto}</small>${extra}</a>`;
+function bloccoInvestito() {
   const P = portafoglio(A, stato, PR.salvati(), TI.perPosizione());
-  return `<div class="caselle">
-    ${casella('spese', 'Spese', r ? euro(r.spese, true) : '—', r ? nomeMese(r.mese) : 'nessuna spesa')}
-    ${casella('investimenti', 'Investimenti', P.attuale ? euro(P.attuale.valore, true) : euro(P.investito, true), P.attuale ? `<span class="${colore(P.guadagno)}">${conSegno(P.guadagno)}</span>` : 'investiti')}
-    ${casella('budget', 'Budget', analisi() && A.perGiorno != null ? euro(A.perGiorno, true) : '—', analisi() ? 'al giorno' : 'da fine dicembre')}
-    ${casella('impara', 'Impara', 'Lezioni', 'soldi in parole semplici')}
-    ${casellaFisse()}</div>`;
+  const R = riepilogoTitoli(A.movs, stato.file.flatMap(f => f.nonCapite || []), null);
+  if (!R.nA && !R.nV && !P.investito) {
+    const nc = (R.nonCapite || []).length;
+    return blocco('investimenti', 'Quanto ho investito', '—', nc ? `Non trovo acquisti, ma ci sono ${nc} righe che non ho capito.` : 'Non trovo acquisti nell\'estratto.');
+  }
+  const V = P.attuale;
+  const sotto = V ? `Oggi valgono ${euro(V.valore, true)} (<span class="${colore(P.guadagno)}">${conSegno(P.guadagno)}</span>)` : `${R.nA} ${R.nA === 1 ? 'acquisto' : 'acquisti'} meno le vendite`;
+  return blocco('investimenti', 'Quanto ho investito', grande(P.investito), sotto);
 }
-function pAltro() {
-  const n = A.domande.length;
-  const voci = [['fisse', 'Fisse e abbonamenti', 'pagamenti che tornano ogni mese o ogni anno'], ['budget', 'Budget', analisi() ? 'quanto spendere per ogni cosa' : 'parte a fine dicembre'], ['impara', 'Impara', 'lezioni brevi'], ...(n ? [['domande', 'Domande (' + n + ')', 'una cosa importante da chiarire']] : []), ['obiettivi', 'Obiettivi', 'quanto vuoi mettere da parte'], ['dati', 'Dati', 'carica l\'estratto conto, copia di sicurezza, novità']];
-  return `<div class="caselle una">${voci.map(([id, nome, cosa]) => `<a class="casella" href="#${id}"><b>${nome}</b><small>${cosa}</small></a>`).join('')}</div>`;
+function bloccoFisse() {
+  const R = fisseR();
+  const n = R.mensili.length + R.altre.length;
+  if (!n) return blocco('fisse', 'Spese fisse al mese', '—', 'Non ne trovo nell\'estratto.');
+  const prossimo = FI.avvisiFisse(R, A.oggi)[0];
+  const tra = f => f.tra === 0 ? 'oggi' : f.tra === 1 ? 'domani' : `tra ${f.tra} giorni`;
+  return blocco('fisse', 'Spese fisse al mese', grande(R.totaleMese), `${n} ${n === 1 ? 'pagamento che torna' : 'pagamenti che tornano'}`,
+    prossimo ? `<small class="prossimo">Prossimo: ${esc(prossimo.nome)} ${euro(prossimo.importo)} · ${tra(prossimo)}</small>` : '');
 }
-
-// ---------- OGGI ----------
-function pOggi() {
-  if (!stato.movimenti.length) return benvenuto();
-  const avvisi = M.avvisiDiOggi(A, stato);
-  let testa;
-  if (!analisi()) {
-    testa = scheda('Oggi', RACCOLTA, 'evidenza');
-  } else if (A.saldo == null) {
-    testa = scheda('Oggi', `<p>L'estratto conto non ha il saldo. Scrivi quanto hai sul conto adesso e calcolo quanto puoi spendere al giorno.</p>${formSaldo()}`);
-  } else {
-    const fine = A.stip ? `fino allo stipendio del ${dataBreve(A.fineCiclo)}` : `fino a fine mese`;
-    testa = scheda('', `
-      <p class="piccolo">Oggi, ${dataLunga(A.oggi)}, puoi spendere circa</p>
-      <p class="numerone ${A.liberi < 0 ? 'rosso' : ''}">${euro(A.perGiorno, true)}<small> al giorno</small></p>
-      <p class="piccolo">${fine} (${A.giorniRimasti} ${A.giorniRimasti === 1 ? 'giorno' : 'giorni'})${A.spesoOggi ? ` · oggi hai già segnato ${euro(A.spesoOggi)}` : ''}</p>
+function bloccoSpendere() {
+  if (analisi() && A.saldo == null) return scheda('', `<span class="et">Quanto posso spendere</span><p class="piccolo">Scrivi quanto hai sul conto adesso e ti dico quanto puoi spendere al giorno.</p>${formSaldo()}`, 'blocco');
+  if (analisi()) {
+    const fine = A.stip ? `fino allo stipendio del ${dataBreve(A.fineCiclo)}` : 'fino a fine mese';
+    return `<section class="scheda blocco"><span class="et">Quanto posso spendere oggi</span>
+      <a class="gran-link" href="#spese"><b class="gran ${A.liberi < 0 ? 'rosso' : ''}">${grande(A.perGiorno)}<small> al giorno</small></b></a>
+      <small>${fine} · ${A.giorniRimasti} ${A.giorniRimasti === 1 ? 'giorno' : 'giorni'}${A.spesoOggi ? ` · oggi segnato ${euro(A.spesoOggi)}` : ''}</small>
       <details class="aiuto"><summary>Come lo calcolo</summary><div class="conto">
         ${riga('Sul conto', euro(A.saldo))}
         <div class="nota">${esc(A.saldoNota)}</div>
         ${riga('− spese fisse in arrivo', euro(A.fisseDaPagare))}
-        ${riga('− risparmio del mese ancora da mettere da parte', euro(A.risparmioMancante))}
+        ${riga('− risparmio ancora da mettere da parte', euro(A.risparmioMancante))}
         ${riga('= liberi da spendere', euro(A.liberi), 'totale')}
-      </div>${formSaldo()}</details>`, 'evidenza');
+      </div>${formSaldo()}</details></section>`;
   }
-  const elencoAvvisi = !analisi() ? '<p>Nessun avviso: partono con l\'analisi, a fine dicembre.</p>' : avvisi.length
-    ? avvisi.map(a => `<div class="avviso ${a.liv}"><b><span class="etich">${etichette[a.liv]}:</span> ${esc(a.titolo)}</b><p>${esc(a.testo)}</p></div>`).join('')
-    : '<p>Nessun avviso oggi.</p>';
-  const segnaSpesa = `<form data-form="spesa" class="form">
+  const r = A.mesi.filter(x => x.spese > 0).pop();
+  return blocco('spese', 'Quanto posso spendere', r ? grande(r.spese) : '—', r ? `speso a ${nomeMese(r.mese)}. Il calcolo di quanto puoi spendere parte a fine dicembre.` : 'Il calcolo parte a fine dicembre.');
+}
+// Da controllare: la cifra dubbia (una alla volta) oppure un breve elenco. Se non c'è niente, il blocco non c'è.
+function bloccoControllare() {
+  if (esitoCifre.domande.some(x => !cifreDopo.has(x.id))) return schedaCifre();
+  const v = [];
+  const nv = stato.movimenti.filter(m => (m.fonte === 'pdf' || m.fonte === 'csv') && (m.lv || 0) < LETTORE).length;
+  if (nv) v.push(['dati', `${nv} movimenti letti con una versione vecchia`, 'Rileggili']);
+  if (A.domande.length) v.push(['domande', A.domande.length === 1 ? '1 domanda sulle categorie' : A.domande.length + ' domande sulle categorie', 'Rispondi']);
+  const nc = stato.file.reduce((s, f) => s + (f.nonCapite || []).length, 0);
+  if (nc) v.push(['investimenti', nc === 1 ? '1 riga dell\'estratto non capita' : nc + ' righe dell\'estratto non capite', 'Guarda']);
+  if (esitoCifre.mesiMancanti.length) v.push(['dati', `Mancano i dati di ${esitoCifre.mesiMancanti.slice(0, 3).map(k => nomeMese(k)).join(', ')}${esitoCifre.mesiMancanti.length > 3 ? '…' : ''}`, 'Carica']);
+  if (analisi()) {
+    const l = BU.calcola(A, stato).righe.filter(r => r.livello && r.budget > 0);
+    if (l.length) v.push(['budget', l.length === 1 ? '1 voce del budget quasi finita' : l.length + ' voci del budget quasi finite', 'Guarda']);
+  }
+  if (!v.length) return '';
+  return scheda('Da controllare', `<ul class="da-fare">${v.map(([id, t, az]) => `<li><span>${esc(t)}</span><a class="btn" href="#${id}">${az}</a></li>`).join('')}</ul>`);
+}
+function pAltro() {
+  const n = A.domande.length;
+  const voci = [['spese', 'Spese', 'dove vanno i soldi, mese per mese'], ['budget', 'Budget', analisi() ? 'quanto spendere per ogni cosa' : 'parte a fine dicembre'], ['impara', 'Impara', 'lezioni brevi'], ...(n ? [['domande', 'Domande (' + n + ')', 'una cosa importante da chiarire']] : []), ['obiettivi', 'Obiettivi', 'quanto vuoi mettere da parte'], ['dati', 'Dati', 'carica l\'estratto conto, copia di sicurezza, novità']];
+  return `<div class="caselle una">${voci.map(([id, nome, cosa]) => `<a class="casella" href="#${id}"><b>${nome}</b><small>${cosa}</small></a>`).join('')}</div>`;
+}
+
+function pOggi() {
+  if (!stato.movimenti.length) return benvenuto();
+  return bloccoInvestito() + bloccoFisse() + bloccoSpendere() + bloccoControllare();
+}
+const segnaSpesa = () => `<form data-form="spesa" class="form">
       <label>Ho speso (€)<input name="importo" inputmode="decimal" required placeholder="12,50"></label>
       <label>Per cosa (facoltativo)<input name="descr" placeholder="es. pizza"></label>
       <label>Categoria<select name="cat">${categorieSpesa().map(c => `<option ${c === ultimaCat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
       <button class="btn pri">Segna</button>
     </form><p class="nota">Sparisce da sola quando carichi l'estratto di quei giorni.</p>`;
-  return (A.saldo == null ? caselle() + testa : testa + caselle()) + schedaCifre() + schedaPeriodo() + schedaStipendio() + avvisoFisse() + avvisoBudget() + avvisoDomande() +
-    voce('segna', 'Segna una spesa', segnaSpesa) +
-    (analisi() ? voce('avvisi', 'Avvisi di oggi' + (avvisi.length ? ` (${avvisi.length})` : ''), elencoAvvisi) : '') +
-    voce('grafici', 'Giorno per giorno e ultimi movimenti', giornoPerGiorno() + ultimi()) + avvisoLezione();
-}
 function formSaldo() {
   return `<form data-form="saldo" class="form in-linea"><label>Saldo di oggi (€)<input name="saldo" inputmode="decimal" required placeholder="${A && A.saldo != null ? A.saldo.toFixed(2).replace('.', ',') : '1.234,56'}"></label><button class="btn">Salva</button></form>`;
 }
@@ -259,18 +280,12 @@ function listaMov(l, conCategoria) {
 // Solo fatti letti dall'estratto, che resta sul telefono. Niente consigli, niente domande: l'incerto va in «Forse fisso».
 const fisseR = () => FI.riepilogo(A, stato, A.oggi);
 const quandoF = d => dataBreve(d) + (d.slice(0, 4) !== A.oggi.slice(0, 4) ? ' ' + d.slice(0, 4) : '');
-function casellaFisse() {
-  if (!stato.movimenti.length) return '';
-  const R = fisseR();
-  const n = R.mensili.length + R.altre.length;
-  return `<a class="casella larga" href="#fisse"><span>Fisse e abbonamenti</span><b>${n ? euro(R.totaleMese, true) + '<small> al mese</small>' : '—'}</b><small>${n ? n + (n === 1 ? ' pagamento che torna' : ' pagamenti che tornano') : 'nessuno trovato'}</small></a>`;
-}
-function avvisoFisse() {
+function avvisoFisse(conLink = true) {
   if (!stato.movimenti.length) return '';
   const l = FI.avvisiFisse(fisseR(), A.oggi);
   if (!l.length) return '';
   const tra = f => f.tra === 0 ? 'oggi' : f.tra === 1 ? 'domani' : `tra ${f.tra} giorni (${dataBreve(f.prossimo)})`;
-  return scheda('Addebiti in arrivo', l.map(f => `<p class="avv-budget"><b>${esc(f.nome)}</b> ${euro(f.importo)} · ${tra(f)}</p>`).join('') + '<p class="nota">Data stimata dai pagamenti passati.</p><a class="link" href="#fisse">Fisse e abbonamenti →</a>');
+  return scheda('Addebiti in arrivo', l.map(f => `<p class="avv-budget"><b>${esc(f.nome)}</b> ${euro(f.importo)} · ${tra(f)}</p>`).join('') + '<p class="nota">Data stimata dai pagamenti passati.</p>' + (conLink ? '<a class="link" href="#fisse">Fisse e abbonamenti →</a>' : ''));
 }
 function segniFissa(f) {
   const s = [];
@@ -279,7 +294,7 @@ function segniFissa(f) {
   return s.join(' ');
 }
 function rigaFissa(f, azione = 'fissa-nascondi', testo = 'Nascondi') {
-  return `<li class="fissa"><div><b>${esc(f.nome)}</b><small>${esc(f.freq)}${f.prossimo ? ' · prossimo circa ' + esc(quandoF(f.prossimo)) : ''} · da ${esc(nomeMese(f.dal.slice(0, 7), true))}</small>${segniFissa(f) ? `<small>${segniFissa(f)}</small>` : ''}</div>
+  return `<li class="fissa"><div><b>${esc(f.nome)}</b><small>${f.prossimo ? 'prossimo circa ' + esc(quandoF(f.prossimo)) : 'ultimo ' + esc(quandoF(f.ultimo))}${f.cadenza !== 'mese' ? ' · ' + esc(f.freq) : ''}</small>${segniFissa(f) ? `<small>${segniFissa(f)}</small>` : ''}</div>
     <span class="imp">${euro(f.importo)}</span><button class="mini" data-az="${azione}" data-k="${esc(f.id)}" aria-label="${testo} ${esc(f.nome)}">${testo}</button></li>`;
 }
 const elencoFisse = l => `<ul class="movimenti fisse">${l.map(f => rigaFissa(f)).join('')}</ul>`;
@@ -287,19 +302,16 @@ function pFisse() {
   if (!stato.movimenti.length) return benvenuto();
   const R = fisseR();
   const n = R.mensili.length + R.altre.length;
-  let resta = '';
-  if (R.stipendio != null) resta = `<p>Stipendio medio <b>${euro(R.stipendio, true)}</b> · dopo le fisse restano <b class="${R.resta < 0 ? 'rosso' : ''}">${euro(R.resta, true)}</b> al mese</p>`;
-  else resta = '<p class="piccolo">Lo stipendio non è ancora letto (arriva da novembre 2026): quando c\'è, qui vedi quanto resta dopo le fisse.</p>';
-  const testa = scheda('', `<p class="piccolo">TOTALE FISSO AL MESE</p><p class="numerone">${euro(R.totaleMese, true)}</p>${resta}
-    ${n ? `<p class="piccolo">${R.mensili.length ? 'Ogni mese ' + euro(R.totaleMensili, true) : ''}${R.mensili.length && R.altre.length ? ' + ' : ''}${R.altre.length ? 'annuali e altri ' + euro(R.totaleAltre, true) + ' (divisi per 12)' : ''}.</p>` : '<p class="piccolo">Nell\'estratto non trovo pagamenti che tornano con regolarità.</p>'}`, 'evidenza');
-  const nota = R.tutte.length ? '' : '';
-  return testa +
+  const resta = R.stipendio != null ? `<p>Stipendio medio <b>${euro(R.stipendio, true)}</b> · dopo le fisse restano <b class="${R.resta < 0 ? 'rosso' : ''}">${euro(R.resta, true)}</b> al mese</p>` : '';
+  const testa = scheda('', `<span class="et">Spese fisse al mese</span><p class="gran">${n ? grande(R.totaleMese) : '—'}</p>
+    ${n ? `<p class="piccolo">${R.mensili.length ? 'Ogni mese ' + euro(R.totaleMensili, true) : ''}${R.mensili.length && R.altre.length ? ' + ' : ''}${R.altre.length ? 'annuali e altri ' + euro(R.totaleAltre, true) + ' (divisi per 12)' : ''}</p>` : '<p class="piccolo">Nell\'estratto non trovo pagamenti che tornano con regolarità.</p>'}${resta}`, 'blocco');
+  return testa + avvisoFisse(false) +
     (R.mensili.length ? scheda('Ogni mese', elencoFisse(R.mensili)) : '') +
-    (R.altre.length ? scheda('Ogni anno/altro', elencoFisse(R.altre)) : '') +
-    (R.ferme.length ? scheda('Fermi da mesi', '<p class="piccolo">Non sono nel totale: non vedo addebiti recenti.</p>' + elencoFisse(R.ferme)) : '') +
+    (R.altre.length ? scheda('Ogni anno e altri', elencoFisse(R.altre)) : '') +
+    (R.ferme.length ? voce('fisse-ferme', `Fermi da mesi (${R.ferme.length})`, '<p class="piccolo">Non sono nel totale: non vedo addebiti recenti.</p>' + elencoFisse(R.ferme)) : '') +
     (R.forse.length ? voce('fisse-forse', `Forse fisso (${R.forse.length})`, '<p class="piccolo">Tornano, ma con importi diversi o poche volte: non li metto nel totale.</p>' + elencoFisse(R.forse)) : '') +
     (R.nascoste.length ? voce('fisse-nascoste', `Nascosti (${R.nascoste.length})`, '<p class="piccolo">Non contano nel totale. Puoi rimetterli quando vuoi.</p><ul class="movimenti fisse">' + R.nascoste.map(f => rigaFissa(f, 'fissa-ripristina', 'Ripristina')).join('') + '</ul>') : '') +
-    `<p class="nota">Letti dall'intero estratto, solo sul tuo telefono. «Nascondi» non cancella niente. Sono fatti, non consigli.${nota}</p>`;
+    `<p class="nota">Letti dall'estratto, solo sul tuo telefono. «Nascondi» non cancella niente.</p>`;
 }
 
 // ---------- DOMANDE ----------
@@ -466,8 +478,6 @@ function pSpese() {
   }).join('');
   const lista = A.movs.filter(m => M.mese(m.data) === k && (!filtroCat || m.cat === filtroCat)).reverse();
   const ultimi12 = A.mesi.slice(-12);
-  const fissi = A.fisse;
-  const totFisseMese = fissi.reduce((s, f) => s + f.importo / f.mesiPasso, 0);
   return scheda('Spese', `
       <label class="scegli-mese">Mese <select data-az-change="mese">${mesi.map(x => `<option value="${x.mese}" ${x.mese === k ? 'selected' : ''}>${nomeMese(x.mese)}</option>`).join('')}</select></label>
       <p class="numerone">${euro(r.spese, true)}<small> spesi</small></p>
@@ -477,11 +487,8 @@ function pSpese() {
     voce('mov', `Movimenti di ${nomeMese(k)}${filtroCat ? ' · ' + esc(filtroCat) : ''}`,
       (filtroCat ? '<button class="mini" data-az="filtro" data-cat-f="">Mostra tutti</button>' : '') + listaMov(lista, true) + '<p class="nota">Se una categoria è sbagliata cambiala: l\'app se lo ricorda per quel negozio.</p>') +
     voce('permese', 'Confronto tra i mesi', periodi() + scheda('Spese per mese', colonne(ultimi12.map(x => ({ e: nomeMese(x.mese), ec: nomeMese(x.mese, true).split(' ')[0], v: x.spese, classe: x.mese === k ? 's3' : 's1' })), { fmt: (v, p) => euro(v, !p) }))) +
-    voce('fisse', 'Spese fisse e abbonamenti', fissi.length ? `
-      <p class="piccolo">Trovati da soli nell'estratto conto: <b>${euro(totFisseMese)} al mese</b> (${euro(totFisseMese * 12, true)} all'anno).</p>
-      <ul class="movimenti">${fissi.map(f => `<li><div><b>${esc(f.nome)}</b><small>${f.freq} · prossimo ${dataBreve(f.prossimo)} · ${euro(f.costoAnno, true)}/anno${f.aumento ? ' · <span class="arancio">aumentato</span>' : ''}</small></div><span>${euro(f.importo)}</span></li>`).join('')}</ul>
-      <p class="nota">Ogni abbonamento costa ogni anno la cifra a destra: se non lo usi, disdirlo è il risparmio più facile.</p>`
-      : '<p>Ancora nessuna spesa fissa trovata: servono almeno 2-3 mesi di estratto conto.</p>');
+    voce('grafici', 'Giorno per giorno e ultimi movimenti', giornoPerGiorno() + ultimi()) +
+    voce('segna', 'Segna una spesa', segnaSpesa());
 }
 
 // ---------- INVESTIMENTI ----------
@@ -592,6 +599,8 @@ function pInvestimenti() {
   const interessi12 = A.movs.filter(m => m.cat === 'Interessi e dividendi' && m.data > anno).reduce((s, m) => s + m.importo, 0);
   const fmt = (v, p) => euro(v, !p);
   const V = P.attuale;
+  const formValore = `<form data-form="valore-totale" class="form in-linea"><label>Valore di oggi di tutti gli investimenti<input name="valore" inputmode="decimal" value="${campo(stato.valoreTotale && stato.valoreTotale.valore)}" placeholder="€"></label><button class="btn piccolo">Ok</button></form>`;
+  const notaValore = V ? `<p class="nota">${V.auto ? 'Somma dei fondi: dove c\'è il prezzo automatico uso quello, il resto è scritto da te.' : `Valore scritto da te ${quando(V.il)} (${V.come === 'totale' ? 'totale' : 'somma dei fondi'}).`}</p>${avvisiValore(V.avvisi)}` : '';
   const riassunto = !P.aperte.length && !P.chiuse.length ? '<p>Nell\'estratto conto non ho trovato acquisti.</p>' : `
     <div class="tessere">
       <div><small>Investito</small><b>${euro(P.investito)}</b></div>
@@ -600,8 +609,6 @@ function pInvestimenti() {
       <div><small>${P.guadagno != null && P.guadagno < 0 ? 'Perdita' : 'Guadagno'} non incassato</small><b class="${P.guadagno != null ? colore(P.guadagno) : ''}">${P.guadagno != null ? conSegno(P.guadagno) : '—'}</b></div>
       <div><small>In percentuale</small><b class="${P.percento != null ? colore(P.percento) : ''}">${P.percento != null ? percentoTesto(P.percento) : '—'}</b></div>
     </div>
-    ${V ? `<p class="nota">${V.auto ? 'Somma dei fondi: dove c\'è il prezzo automatico uso quello, il resto è scritto da te.' : `Valore scritto da te ${quando(V.il)} (${V.come === 'totale' ? 'totale' : 'somma dei fondi'}).`}</p>${avvisiValore(V.avvisi)}` : '<p class="esito-dubbio"><b>Valore di oggi non inserito.</b> Hai investito ' + euro(P.investito) + ' (acquisti meno vendite). Scrivi qui sotto quanto valgono oggi i tuoi investimenti (lo leggi su Trade Republic).</p>'}
-    <form data-form="valore-totale" class="form in-linea"><label>Valore di oggi di tutti gli investimenti<input name="valore" inputmode="decimal" value="${campo(stato.valoreTotale && stato.valoreTotale.valore)}" placeholder="€"></label><button class="btn piccolo">Ok</button></form>
     ${riga('Versato in tutto (acquisti)', euro(P.comprato))}${riga('Rientrato dalle vendite', euro(P.incassato))}
     ${riga('Guadagno incassato con le vendite', P.completo ? conSegno(P.realizzato) : 'non calcolabile')}
     ${riga('Commissioni pagate', euro(P.commissioni))}${riga('Tasse su acquisti e vendite', euro(P.tasse))}${riga('Bonus Saveback ricevuto', euro(P.saveback))}
@@ -623,10 +630,10 @@ function pInvestimenti() {
     const diff = p.valore != null ? p.valore - p.costo : null;
     const peso = totPeso > 0 ? Math.max(0, Math.min(100, di(p) / totPeso * 100)) : 0;
     const prezzo = p.auto ? p.auto.prezzo : null;
-    return `<li><div class="testa"><b>${esc(p.nome)}</b><span class="valore-titolo">${p.valore != null ? euro(p.valore) : '—'}</span></div>
-      ${diff != null ? `<p class="${colore(diff)} esito-titolo">${diff >= 0 ? 'Guadagno' : 'Perdita'} ${euro(Math.abs(diff))}${p.costo > 0 ? ` (${percentoTesto(diff / p.costo * 100)})` : ''}</p>` : '<p class="piccolo">Manca il valore di oggi.</p>'}
-      <small>${prezzo != null ? `Prezzo ${euro(prezzo)} · ` : ''}pagato ${euro(p.costo)}</small>
-      <details class="aiuto det" data-k="t-${esc(p.chiave)}"${aperte.has('t-' + p.chiave) ? ' open' : ''}><summary>Dettagli e valore a mano</summary>
+    return `<li><div class="testa"><b>${esc(p.nome)}</b><span class="valore-titolo">${p.valore != null ? euro(p.valore) : euro(p.costo)}</span></div>
+      <small>${p.valore != null ? 'vale oggi' : 'pagato'}${p.valore != null ? ` · pagato ${euro(p.costo)}` : ''}${p.quote != null ? ` · ${p.quote.toLocaleString('it-IT', { maximumFractionDigits: 4 })} quote` : ''}</small>
+      ${diff != null ? `<p class="${colore(diff)} esito-titolo">${diff >= 0 ? 'Guadagno' : 'Perdita'} ${euro(Math.abs(diff))}${p.costo > 0 ? ` (${percentoTesto(diff / p.costo * 100)})` : ''}</p>` : ''}
+      <details class="aiuto det" data-k="t-${esc(p.chiave)}"${aperte.has('t-' + p.chiave) ? ' open' : ''}><summary>Dettagli</summary>
       <div class="peso"><i style="width:${peso.toFixed(1)}%"></i></div>
       <small>${Math.round(peso)}% del totale${p.quote != null ? ` · ${p.quote.toLocaleString('it-IT', { maximumFractionDigits: 6 })} quote` : ''}${p.prezzoMedio ? ` · prezzo medio ${euro(p.prezzoMedio)}` : ''}</small>
       <small>${p.ultimoPrezzo ? `Ultimo prezzo di una tua operazione: ${euro(p.ultimoPrezzo.prezzo)} il ${dataLunga(p.ultimoPrezzo.data)}` : ''}${p.isin ? ` · codice ${esc(p.isin)}` : ''}</small>
@@ -646,23 +653,35 @@ function pInvestimenti() {
       ${riga('se rende il 2% all\'anno', euro(r(2), true))}${riga('se rende il 5% all\'anno', euro(r(5), true))}${riga('se rende il 7% all\'anno', euro(r(7), true))}
       <p class="nota">Esempi di calcolo, non previsioni: i mercati possono anche scendere.</p>`);
   }
-  const inBreve = !P.aperte.length ? '' : `<div class="tessere">
-      <div><small>Valgono oggi</small><b>${V ? euro(V.valore) : '—'}</b></div>
-      <div><small>${P.guadagno != null && P.guadagno < 0 ? 'Perdita' : 'Guadagno'}</small><b class="${P.guadagno != null ? colore(P.guadagno) : ''}">${P.guadagno != null ? conSegno(P.guadagno) : '—'}</b></div>
-    </div>`;
   const gestisci = TI.chiave() ? voce('codice', 'Il codice dei prezzi', `<p class="piccolo">Il prezzo di chiusura si legge una volta al giorno. Al massimo 25 richieste al giorno.</p>${formCodice()}<button class="mini" data-az="togli-chiave-prezzi">togli il codice</button>`) : '';
   const ultimaFile = stato.file.map(f => f.ultima || f.a || '').sort().pop() || null;
-  const fine = [A.fineDati || '', ultimaFile || ''].sort().pop() || null;
-  const arrivaFino = fine && M.giorniTra(fine, A.oggi) >= 2 ? `<p class="esito-dubbio"><b>L'estratto arriva fino al ${dataLunga(fine)}</b>: carica uno più recente. <a href="#dati">Carica</a></p>` : '';
-  const regali = P.regali.length ? scheda('Regalo/bonus', `<p class="piccolo">Questi titoli non sono investimenti scelti da te: sembrano regali o bonus di Trade Republic, e non li conto nei tuoi investimenti.</p><ul class="posizioni">${P.regali.map(g => `<li><div class="testa"><b>${esc(g.nome)}</b><span class="valore-titolo">${g.valore ? euro(g.valore) : '—'}</span></div><small>${g.probabile ? 'Importo piccolissimo, probabilmente un regalo o un bonus.' : 'Nel file è scritto come regalo o bonus.'}${g.movs[0] && (g.movs[0].tipoTR || g.movs[0].nota) ? ' Nel file: tipo ' + esc(g.movs[0].tipoTR || '—') + (g.movs[0].nota ? ', «' + esc(g.movs[0].nota) + '»' : '') + '.' : ''}</small></li>`).join('')}</ul>`) : '';
-  const letto = voce('letto', 'Cosa ho letto dall\'estratto', bloccoTitoli(riepilogoTitoli(A.movs, stato.file.flatMap(f => f.nonCapite || []), ultimaFile)));
-  return arrivaFino + statoCodice() + ricercaTitolo(P.aperte) + scheda('I tuoi titoli', inBreve + fondi) + regali + seguiti() + letto +
-    voce('numeri', 'Tutti i numeri e valore totale a mano', riassunto + venduti) +
+  const R = riepilogoTitoli(A.movs, stato.file.flatMap(f => f.nonCapite || []), ultimaFile);
+  const hero = !P.aperte.length && !P.chiuse.length && !I.posizioni.length
+    ? scheda('', `<span class="et">Hai investito</span><p class="gran">—</p><p class="piccolo">Nell'estratto non ho trovato acquisti.${(R.nonCapite || []).length ? ` Ci sono ${(R.nonCapite || []).length} righe che non ho capito: guarda «Estratto letto» qui sotto.` : ' Carica il file CSV con tutta la storia.'}</p>`, 'blocco')
+    : scheda('', `<span class="et">Hai investito</span><p class="gran">${grande(P.investito)}</p>
+      <p class="piccolo">${V ? `Oggi valgono <b>${euro(V.valore, true)}</b> (<span class="${colore(P.guadagno)}">${conSegno(P.guadagno)}</span>)` : `Acquisti meno vendite${R.ultima ? ', fino al ' + dataLunga(R.ultima) : ''}.`}</p>
+      ${pianoMese > 0 ? `<p class="piccolo">Piano di accumulo: ${euro(pianoMese, true)} al mese</p>` : ''}
+      ${V ? '' : '<p class="nota">Il valore di oggi non lo so: puoi scriverlo in «Quanto valgono oggi».</p>'}`, 'blocco');
+  const fine = R.ultima;
+  const arrivaFino = fine && M.giorniTra(fine, A.oggi) >= 2 ? `<p class="nota">L'estratto arriva fino al ${dataLunga(fine)}. <a href="#dati">Carica uno più recente</a></p>` : '';
+  const regali = P.regali.length ? scheda('Regalo/bonus', `<p class="piccolo">Non sono investimenti scelti da te: sembrano regali di Trade Republic. Non li conto.</p><ul class="posizioni">${P.regali.map(g => `<li><div class="testa"><b>${esc(g.nome)}</b><span class="valore-titolo">${g.valore ? euro(g.valore) : '—'}</span></div></li>`).join('')}</ul>`) : '';
+  const nonCapite = (R.nonCapite || []).length;
+  const estratto = scheda('Estratto letto', `<ul class="estratto">
+      <li><span>Ultima data letta</span><b>${R.ultima ? dataLunga(R.ultima) : '—'}</b></li>
+      <li><span>Acquisti letti</span><b>${R.nA}${R.nV ? ` (e ${R.nV} ${R.nV === 1 ? 'vendita' : 'vendite'})` : ''}</b></li>
+      <li><span>Euro investiti</span><b>${euro(R.eA)}${R.nV ? ` − ${euro(R.eV)}` : ''}</b></li>
+      <li><span>Righe non capite</span><b class="${nonCapite ? 'rosso' : ''}">${nonCapite}</b></li></ul>${arrivaFino}
+      ${nonCapite ? '<p class="nota">Le righe non capite sono qui sotto, in «Titoli letti, uno per uno». Non spariscono.</p>' : ''}`);
+  return hero + (P.aperte.length ? scheda('I tuoi titoli', fondi) : '') + regali + estratto +
+    voce('valore', 'Quanto valgono oggi', notaValore + formValore) +
+    voce('letto', 'Titoli letti, uno per uno', bloccoTitoli(R)) +
+    voce('prezzi', 'Prezzi automatici (facoltativo)', statoCodice() + ricercaTitolo(P.aperte) + seguiti()) +
+    voce('numeri', 'Tutti i numeri', riassunto + venduti) +
     (andamento ? voce('andamento', 'Andamento nel tempo', andamento + grafInt + proiezione) : grafInt + proiezione ? voce('andamento', 'Andamento nel tempo', grafInt + proiezione) : '') +
     voce('noto', 'Cosa noto', noto) +
     voce('piano', 'Piano di accumulo', '<p class="piccolo">Il tuo piano di ora, esempi, quanto ti resta e domande per capire.</p><button class="btn" data-az="vai-piano">Apri</button>') +
     voce('claude', 'Consigli di Claude', consigliClaude()) + gestisci +
-    `<p class="nota">Il codice resta solo su questo telefono. Ad Alpha Vantage arrivano le parole che cerchi e le sigle scelte, mai quanti titoli hai né quanto valgono.</p><p class="avvertenza">${NON_CONSULENTE}</p>`;
+    `<p class="avvertenza">${NON_CONSULENTE}</p>`;
 }
 
 function consigliClaude() {

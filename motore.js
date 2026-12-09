@@ -208,7 +208,14 @@ export function schedaNegozio(movs, verso, k) {
 
 // ---------- domande ----------
 // Una domanda per nome (mai una per movimento). Le cifre minuscole viste una volta sola non valgono una domanda.
+// Dal 2026-12-09 (decisione di Otto) l'app NON chiede più nulla sui negozi: ciò che è incerto resta in «Da controllare».
+// L'interruttore serve solo alle prove e a un'eventuale domanda davvero importante in futuro (mai più di 1-2 a settimana).
+export const OPZIONI = { chiediNegozi: false };
+// Da quando parte l'analisi vera (abitudini, budget, avvisi, piano): prima l'app raccoglie e ordina soltanto.
+export const ANALISI_DAL = '2026-12-28';
+export const analisiAttiva = oggi => oggi >= ANALISI_DAL;
 export function domande(movs) {
+  if (!OPZIONI.chiediNegozi) return [];
   const g = new Map();
   for (const m of movs) {
     if (!m.incerto || m.fonte === 'manuale' || m.catManuale) continue;

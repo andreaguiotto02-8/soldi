@@ -1,5 +1,16 @@
 [
  {
+  "ver": "1.19.1",
+  "il": "2026-12-09",
+  "cosa": [
+   "I dati dell'app partono dal 1° novembre 2026: spese, entrate, budget, medie, grafici e avvisi usano solo quello che c'è da quel giorno. Novembre è il mese di riferimento.",
+   "Il saldo del conto alle 00:00 del 1° novembre viene ricavato dall'estratto e fa da punto di partenza. Lo vedi in «Estratto letto», con scritto come l'ho ricavato.",
+   "Quello che c'è prima del 1° novembre 2026 resta sul telefono, senza essere toccato, nell'«Archivio storico» (dentro Altro, solo da leggere). Non conta nei totali.",
+   "Investimenti: contano tutti gli acquisti, anche quelli precedenti al 1° novembre. Le spese fisse si riconoscono usando tutta la storia, ma si vedono solo quelle ancora attive.",
+   "In Investimenti c'è «Correggi la cifra»: controlla la cifra investita per ogni titolo e, se serve, scrivi quella giusta. Da quel giorno l'app aggiunge da sola solo le operazioni nuove, senza toccare la tua cifra. Puoi sempre tornare al calcolo automatico."
+  ]
+ },
+ {
   "ver": "1.19.0",
   "il": "2026-12-09",
   "cosa": [

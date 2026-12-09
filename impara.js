@@ -80,7 +80,7 @@ export function esempio(id, { A, stato, euro, esc }) {
   if (id === 'inflazione') return A.saldo > 0 ? `Sul conto risultano ${euro(A.saldo)}. Se restassero fermi 10 anni con prezzi in salita del 2% all'anno (ipotesi), comprerebbero quanto circa ${euro(A.saldo / Math.pow(1.02, 10), true)} oggi. Non conto eventuali interessi.` : null;
   if (id === 'emergenza') return A.speseMedie > 0 ? `Le tue spese medie nei dati sono circa <b>${euro(A.speseMedie, true)}</b> al mese: 6 mesi sono ${euro(A.speseMedie * 6, true)}.${A.saldo > 0 ? ` Sul conto risultano ${euro(A.saldo)}, pari a circa ${(A.saldo / A.speseMedie).toFixed(1).replace('.', ',')} mesi di spese (non so se hai altri conti).` : ''}` : null;
   if (id === 'errori') {
-    const v = A.movs.filter(m => m.gruppo === 'investimento' && m.importo > 0).length, c = A.movs.filter(m => m.gruppo === 'investimento' && m.importo < 0).length;
+    const v = A.movsInv.filter(m => m.gruppo === 'investimento' && m.importo > 0).length, c = A.movsInv.filter(m => m.gruppo === 'investimento' && m.importo < 0).length;
     return c ? `Nei file caricati: ${c} acquisti e ${v} vendite. È solo un conteggio: i numeri da soli non dicono perché.` : null;
   }
   return null;

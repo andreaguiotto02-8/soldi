@@ -104,7 +104,7 @@ export function portafoglio(A, stato, prezzi = {}, titoli = {}) {
   const saveback = A.movs.filter(m => m.gruppo === 'bonus').reduce((s, m) => s + m.importo, 0);
   return {
     aperte, chiuse, costo, attuale, guadagno, percento: guadagno != null && costo > 0 ? guadagno / costo * 100 : null,
-    comprato: somma(tutte, p => p.comprato), incassato: somma(tutte, p => p.incassato),
+    investito: Math.max(0, A.inv.posizioni.reduce((s, p) => s + p.versato, 0)), comprato: somma(tutte, p => p.comprato), incassato: somma(tutte, p => p.incassato),
     realizzato: somma(tutte, p => p.realizzato), commissioni: somma(tutte, p => p.commissioni), tasse: somma(tutte, p => p.tasse),
     saveback, completo: tutte.every(p => p.completo), mesi: andamento(tutte, A.oggi)
   };

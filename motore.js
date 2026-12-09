@@ -36,6 +36,8 @@ const PAROLE = [
 const RX_PAROLE = PAROLE.map(([cat, parole]) => [cat, new RegExp('(^|[^a-zà-ù0-9])(' + parole.map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (p.length <= 4 ? '(?![a-zà-ù0-9])' : '')).join('|') + ')', 'i')]);
 
 const RX_INVEST = /commercio|\btrade\b|handel|piano d[i']\s*(risparmio|accumulo|investimento)|savings.?plan|sparplan|\bacquisto\b|\bvendita\b|\bbuy\b|\bsell\b|\bkauf|verkauf|esecuzione|execution|saveback|round.?up|arrotondament|crypto|bitcoin/i;
+export const REGALO = 'Regalo/bonus';
+const RX_REGALO = /stock.?perk|\bgift|regalo|referral|invit|welcome|promo\b|reward/i;
 const RX_RENDITA = /interess|interest|zins|dividend|rendiment|ertrag|cedol|distribuzion|bonus|premio/i;
 const RX_TASSE = /impost|\btax|steuer|commission|\bfee\b|gebühr|bollo/i;
 export const RX_ISIN = /\b([A-Z]{2}[A-Z0-9]{9}\d)\b/;
@@ -89,6 +91,7 @@ export function classifica(m, regole, regoleEntrate, daIntesa, mioNome) {
   // bonifico dal proprio conto Intesa: si guarda prima di tutto (la causale può contenere «Trade Republic»)
   if (prima && eBonificoEntrata && !sceltaEntrata && RX_INTESA.test(testo)) return esci('trasferimento', DA_INTESA, 'bonifico dal tuo conto Intesa');
   const senzaNomeBanca = testo.replace(/trade\s*republic/ig, ' ');
+  if ((isin || RX_INVEST.test(senzaNomeBanca)) && RX_REGALO.test(senzaNomeBanca) && !/carta|card|karte/i.test(m.tipo || '')) return esci('regalo', REGALO, 'azione o bonus regalato da Trade Republic: non l\'hai scelto tu');
   if (RX_INVEST.test(senzaNomeBanca) && (isin || /piano d|savings.?plan|sparplan|\btrade\b|commercio|handel|saveback|round.?up|arrotond|crypto|bitcoin/i.test(senzaNomeBanca)) && !/carta|card|karte/i.test(m.tipo || '')) {
     return esci('investimento', 'Investimenti', 'acquisto, vendita o piano di accumulo');
   }
@@ -119,6 +122,7 @@ function classificaTR(m, regole, regoleEntrate, daIntesa, mioNome) {
   const k = chiaveEsercente(m.descr), prima = m.data < INIZIO_STIPENDIO, g = m.genere;
   const esci = (gruppo, cat, perche, incerto = false) => { m.gruppo = gruppo; m.cat = cat; m.perche = perche; m.incerto = incerto; return m; };
   m.isin = (m.descr.match(RX_ISIN) || [])[1] || null;
+  if (g === 'regalo') return esci('regalo', REGALO, 'azione o bonus regalato da Trade Republic: non l\'hai scelto tu');
   if (g === 'acquisto' || g === 'vendita') return esci('investimento', 'Investimenti', g === 'vendita' ? 'vendita di titoli' : 'acquisto di titoli');
   if (g === 'prelievo') return esci('prelievo', 'Contanti', 'prelievo di contanti: non è una spesa');
   if (g === 'saveback') return esci('bonus', BONUS, 'bonus di Trade Republic che viene investito');
@@ -363,11 +367,16 @@ export function speseInsolite(movs, fineDati, giorni = 30, chiaviFisse = new Set
 
 // ---------- investimenti ----------
 export function investimenti(movs) {
-  const pos = new Map();
+  const pos = new Map(), regaliMap = new Map();
   const interessiMese = new Map();
   let interessiTot = 0, dividendiTot = 0;
   for (const m of movs) {
-    if (m.gruppo === 'investimento') {
+    if (m.gruppo === 'regalo') {
+      const nome = nomeTitolo(m), k = m.isin || nome.toLowerCase();
+      if (!regaliMap.has(k)) regaliMap.set(k, { chiave: k, isin: m.isin || null, nome, valore: 0, movs: [], ultimo: null, probabile: false });
+      const g = regaliMap.get(k); g.valore += Math.abs(m.importo) || m.valore || 0; g.movs.push(m);
+      if (!g.ultimo || m.data > g.ultimo) g.ultimo = m.data;
+    } else if (m.gruppo === 'investimento') {
       const isin = m.isin || null;
       const nome = nomeTitolo(m);
       const k = isin || nome.toLowerCase();
@@ -390,14 +399,20 @@ export function investimenti(movs) {
     if (pr.length >= 2) { const iv = []; for (let i = 1; i < pr.length; i++) iv.push(giorniTra(pr[i - 1].data, pr[i].data)); const g = mediana(iv), q = mediana(pr.map(m => -m.importo)); pianoMese = arrot(g >= 25 && g <= 35 ? q : g >= 80 && g <= 100 ? q / 3 : g >= 55 && g <= 65 ? q / 2 : q * 30.44 / Math.max(7, g), 0.01); }
     return { ...p, pianoMese };
   }).sort((a, b) => b.versato - a.versato);
+  // un solo acquisto minuscolo (meno di 1 euro), senza piano né vendite: quasi sempre un regalo o un bonus, non una scelta
+  const veri = [];
+  for (const p of posizioni) {
+    if (p.acquisti === 1 && !p.vendite && p.versato < 1 && !p.piano.length) regaliMap.set(p.chiave, { chiave: p.chiave, isin: p.isin, nome: p.nome, valore: p.versato, movs: p.movs, ultimo: p.ultimo, probabile: true });
+    else veri.push(p);
+  }
   // versato cumulato per mese
-  const perMese = new Map();
-  for (const m of movs) if (m.gruppo === 'investimento') perMese.set(mese(m.data), (perMese.get(mese(m.data)) || 0) - m.importo);
+  const perMese = new Map(), regaliChiavi = new Set([...regaliMap.values()].filter(g => g.probabile).map(g => g.chiave));
+  for (const m of movs) if (m.gruppo === 'investimento' && !regaliChiavi.has(m.isin || nomeTitolo(m).toLowerCase())) perMese.set(mese(m.data), (perMese.get(mese(m.data)) || 0) - m.importo);
   const mesi = [...perMese.keys()].sort(); let cum = 0;
   const cumulato = mesi.map(k => ({ mese: k, valore: (cum += perMese.get(k)) }));
-  return { posizioni, interessiTot, dividendiTot, interessiMese, cumulato };
+  return { posizioni: veri, regali: [...regaliMap.values()], interessiTot, dividendiTot, interessiMese, cumulato };
 }
-function nomeTitolo(m) {
+export function nomeTitolo(m) {
   let s = String(m.descr || '');
   const i = m.isin ? s.indexOf(m.isin) : -1;
   if (i >= 0) s = s.slice(i + m.isin.length);

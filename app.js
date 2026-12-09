@@ -19,7 +19,7 @@ import * as TI from './titoli.js';
 import { controllaTutto, periodiPerFonte } from './cifre.js';
 import * as FI from './fisse.js';
 
-export const VERSIONE = '1.19.1';
+export const VERSIONE = '1.20.0';
 // solo per le prove: riaccende le vecchie domande sui negozi (nell'app vera sono spente)
 if (new URLSearchParams(location.search).has('chiedi')) M.OPZIONI.chiediNegozi = true;
 // solo per le prove: spegne il taglio del 1/11/2026 (le prove usano estratti finti del 2025)
@@ -181,7 +181,7 @@ function bloccoInvestito() {
 function bloccoFisse() {
   const R = fisseR();
   const n = R.mensili.length + R.altre.length;
-  if (!n) return blocco('fisse', 'Spese fisse al mese', '—', 'Non ne trovo nell\'estratto.');
+  if (!n) return blocco('fisse', 'Spese fisse al mese', '—', R.forse.length ? `${R.forse.length} ${R.forse.length === 1 ? 'possibile da guardare' : 'possibili da guardare'}` : `Ho cercato in ${R.nOperazioni} operazioni: nessun pagamento ripetuto.`);
   const prossimo = FI.avvisiFisse(R, A.oggi)[0];
   const tra = f => f.tra === 0 ? 'oggi' : f.tra === 1 ? 'domani' : `tra ${f.tra} giorni`;
   return blocco('fisse', 'Spese fisse al mese', grande(R.totaleMese), `${n} ${n === 1 ? 'pagamento che torna' : 'pagamenti che tornano'}`,
@@ -311,12 +311,22 @@ function pFisse() {
   const R = fisseR();
   const n = R.mensili.length + R.altre.length;
   const resta = R.stipendio != null ? `<p>Stipendio medio <b>${euro(R.stipendio, true)}</b> · dopo le fisse restano <b class="${R.resta < 0 ? 'rosso' : ''}">${euro(R.resta, true)}</b> al mese</p>` : '';
+  const p = R.periodo, quanto = p.da ? ` L'estratto va dal ${dataLunga(p.da)} al ${dataLunga(p.a)} (circa ${p.mesi} ${p.mesi === 1 ? 'mese' : 'mesi'}).` : '';
+  const perche = R.forse.length ? `Nessun pagamento sicuro, ma ${R.forse.length} ${R.forse.length === 1 ? 'possibile' : 'possibili'}: li vedi qui sotto.`
+    : `Ho cercato in ${R.nOperazioni} operazioni e non ho trovato pagamenti ripetuti.${p.mesi && p.mesi < 3 ? ' Con pochi mesi di estratto ne servono almeno 2 uguali a distanza regolare: caricando più storia ne trovo di più.' : ''}${quanto}`;
   const testa = scheda('', `<span class="et">Spese fisse al mese</span><p class="gran">${n ? grande(R.totaleMese) : '—'}</p>
-    ${n ? `<p class="piccolo">${R.mensili.length ? 'Ogni mese ' + euro(R.totaleMensili, true) : ''}${R.mensili.length && R.altre.length ? ' + ' : ''}${R.altre.length ? 'annuali e altri ' + euro(R.totaleAltre, true) + ' (divisi per 12)' : ''}</p>` : '<p class="piccolo">Nell\'estratto non trovo pagamenti che tornano con regolarità.</p>'}${resta}`, 'blocco');
-  return testa + avvisoFisse(false) +
+    ${n ? `<p class="piccolo">${R.mensili.length ? 'Ogni mese ' + euro(R.totaleMensili, true) : ''}${R.mensili.length && R.altre.length ? ' + ' : ''}${R.altre.length ? 'annuali e altri ' + euro(R.totaleAltre, true) + ' (divisi per 12)' : ''}</p>` : `<p class="piccolo">${perche}</p>`}${resta}`, 'blocco');
+  const righeC = R.candidati.map(c => `<li class="fissa"><div><b>${esc(c.nome)}</b><small>${c.volte === 1 ? 'una volta sola' : c.volte + ' volte'} · ultimo ${esc(quandoF(c.ultimo))}</small><small>${esc(c.perche)}</small></div><span class="imp">${euro(c.medio)}</span></li>`).join('');
+  const testoForse = '<p class="piccolo">Tornano, ma con importi diversi o poche volte (anche solo 2): non li metto nel totale.</p>' + elencoFisse(R.forse);
+  const forse = !R.forse.length ? '' : n ? voce('fisse-forse', `Forse fisso (${R.forse.length})`, testoForse) : scheda(`Forse fisso (${R.forse.length})`, testoForse);
+  const cand = !R.candidati.length ? (n || R.forse.length ? '' : scheda('Possibili candidati', '<p class="piccolo">Nessun candidato: non ci sono pagamenti ripetuti, nemmeno a ritmo irregolare.</p>'))
+    : n || R.forse.length ? voce('fisse-candidati', `Altri possibili (${R.candidati.length})`, '<p class="piccolo">Si ripetono senza un ritmo chiaro, o li ho visti una volta sola. Non li metto nel totale.</p><ul class="movimenti fisse">' + righeC + '</ul>')
+      : scheda('Possibili candidati', '<p class="piccolo">Si ripetono senza un ritmo chiaro, o li ho visti una volta sola. Non li metto nel totale.</p><ul class="movimenti fisse">' + righeC + '</ul>');
+  return testa + avvisoFisse(false) + (n ? '' : forse + cand) +
     (R.mensili.length ? scheda('Ogni mese', elencoFisse(R.mensili)) : '') +
     (R.altre.length ? scheda('Ogni anno e altri', elencoFisse(R.altre)) : '') +
-    (R.forse.length ? voce('fisse-forse', `Forse fisso (${R.forse.length})`, '<p class="piccolo">Tornano, ma con importi diversi o poche volte: non li metto nel totale.</p>' + elencoFisse(R.forse)) : '') +
+    (R.ferme.length ? voce('fisse-ferme', `Ferme da un po' (${R.ferme.length})`, '<p class="piccolo">Non tornano da più del solito: non contano nel totale.</p>' + elencoFisse(R.ferme)) : '') +
+    (n ? forse + cand : '') +
     (R.nascoste.length ? voce('fisse-nascoste', `Nascosti (${R.nascoste.length})`, '<p class="piccolo">Non contano nel totale. Puoi rimetterli quando vuoi.</p><ul class="movimenti fisse">' + R.nascoste.map(f => rigaFissa(f, 'fissa-ripristina', 'Ripristina')).join('') + '</ul>') : '') +
     `<p class="nota">Letti dall'estratto, solo sul tuo telefono. «Nascondi» non cancella niente.</p>`;
 }
@@ -529,14 +539,26 @@ setInterval(() => { if (!document.hidden && location.hash === '#investimenti' &&
 
 let erroreTitoli = '', fermoTitoli = 0;
 const ricerche = {}; // risultati delle ricerche, solo finché l'app è aperta
+const stoScrivendo = () => document.activeElement && document.activeElement.matches && document.activeElement.matches('input, textarea, select');
 function aggiornaTitoli(chiavi) {
   if (Date.now() < fermoTitoli) return;
   TI.aggiorna(chiavi).then(r => {
     const prima = erroreTitoli;
-    if (r.errore) { erroreTitoli = r.errore; fermoTitoli = Date.now() + PR.OGNI_MS; } else if (r.nuovi) erroreTitoli = '';
-    if ((r.nuovi || erroreTitoli !== prima) && location.hash === '#investimenti' && !document.activeElement.matches('input, textarea, select')) disegna();
+    if (r.errore) { erroreTitoli = r.errore; fermoTitoli = Date.now() + (r.tipo === 'limite' ? 3 * 3600000 : PR.OGNI_MS); } else if (r.nuovi) erroreTitoli = '';
+    if ((r.nuovi || erroreTitoli !== prima) && ['#investimenti', '#oggi', ''].includes(location.hash) && !stoScrivendo()) disegna();
   });
 }
+// All'apertura (e quando torni sull'app): i prezzi di ETF e azioni partono da soli, senza aprire Investimenti. Al massimo una lettura al giorno per titolo.
+function prezziAllAvvio() {
+  try {
+    if (!A || !stato.movimenti.length || !TI.chiave()) return;
+    const P = portafoglio(A, stato, PR.salvati(), TI.perPosizione());
+    const chiavi = [...P.aperte.filter(p => !p.crypto && p.quote).map(p => p.chiave), ...chiaviSeguite()];
+    if (chiavi.length) aggiornaTitoli(chiavi);
+    if (P.aperte.some(p => p.crypto)) aggiornaPrezzi();
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) prezziAllAvvio(); });
 async function cercaTitolo(pos, testo) {
   ricerche[pos] = { testo, attesa: true }; disegna();
   ricerche[pos] = { testo, ...await TI.cerca(testo) }; disegna();
@@ -549,6 +571,40 @@ function collegaTitolo(p) {
   const lista = !r.trovati ? '' : !r.trovati.length ? '<p class="esito-dubbio">Non ho trovato niente. Prova con meno parole o con la sigla di borsa.</p>'
     : `<ul class="movimenti">${r.trovati.map(x => `<li><div><b>${esc(x.nome)}</b><small>${esc(x.sigla)} · ${esc(x.borsa)} · ${esc(x.valuta)}</small></div><span>${x.valuta === 'EUR' ? `<button class="btn piccolo" data-az="scegli-titolo" data-chiave="${esc(p.chiave)}" data-sigla="${esc(x.sigla)}" data-nome="${esc(x.nome)}">È questo</button>` : '<small>non in euro</small>'}</span></li>`).join('')}</ul>${r.trovati.some(x => x.valuta === 'EUR') ? '' : '<p class="esito-dubbio">Nessuno di questi è in euro: prova con la sigla di borsa, oppure scrivi il valore a mano.</p>'}`;
   return `<form data-form="cerca-titolo" data-chiave="${esc(p.chiave)}" class="form in-linea"><label>Cerca questo titolo (nome o sigla)<input name="testo" value="${esc(r.testo ?? TI.parole(p.nome))}"></label><button class="btn piccolo" ${r.attesa ? 'disabled' : ''}>${r.attesa ? 'Cerco…' : 'Cerca'}</button></form>${r.errore ? `<p class="esito-dubbio">${esc(r.errore)}</p>` : ''}${lista}`;
+}
+// Riga di stato dei prezzi (sotto la cifra grande): dice se il prezzo si aggiorna da solo e, se no, perché.
+let passiAperti = false, trovaInCorso = false;
+function rigaPrezzi(P) {
+  const titoli = P.aperte.filter(p => !p.crypto && p.quote).map(p => ({ chiave: p.chiave, nome: p.nome }));
+  const cr = P.aperte.some(p => p.crypto) ? '<p class="nota">Crypto: prezzo automatico, si aggiorna da solo ogni 15 minuti.</p>' : '';
+  const d = TI.diagnosi(titoli);
+  if (d.livello === 'niente') return cr;
+  const ok = d.livello === 'ok';
+  let h = `<p class="nota stato-prezzi ${ok ? 'prezzi-ok' : 'prezzi-no'}"><b>${ok ? '✓ ' : ''}${esc(d.riga)}</b>${d.livello === 'manca' ? ' <button class="mini" data-az="passi-codice">Come si fa (3 passi)</button>' : ''}${d.dettaglio ? `<br>${esc(d.dettaglio)}` : ''}</p>`;
+  if (d.livello === 'manca') h += (passiAperti ? `<div class="aiuto-aperto"><p class="piccolo"><b>Ci vogliono 3 passi, gratis e senza carta:</b></p>${PASSI_CODICE()}<button class="btn pri" data-az="incolla-codice">Ho il codice: incollalo</button>${incollaAMano ? formCodice() : ''}</div>` : '') +
+    '<p class="nota">ETF e azioni: il prezzo si legge una volta al giorno, solo con il codice gratuito di Alpha Vantage. Senza codice scrivi tu il valore (in «Quanto valgono oggi»).</p>';
+  else if (d.problemi.length) {
+    h += `<ul class="movimenti prezzi-problemi">${d.problemi.slice(0, 5).map(x => `<li><div><b>${esc(x.nome)}</b><small>${esc(x.motivo)}</small></div></li>`).join('')}</ul>`;
+    const senza = d.problemi.some(x => x.azione === 'cerca' && !TI.scelti()[x.chiave]);
+    h += `<div class="scelte">${senza ? `<button class="btn" data-az="trova-simboli" ${trovaInCorso ? 'disabled' : ''}>${trovaInCorso ? 'Cerco…' : 'Trova i simboli'}</button>` : ''}<button class="btn" data-az="a-mano">Scrivi il valore a mano</button></div>`;
+    if (senza) h += '<p class="nota">«Trova i simboli» manda ad Alpha Vantage solo i nomi di questi titoli, mai quote né soldi.</p>';
+    h += '<p class="nota">Il servizio gratuito copre bene le azioni e gli ETF di Stati Uniti e Germania, ma non molti ETF europei: se un titolo non c’è, il valore a mano è il ripiego.</p>';
+  }
+  return cr + h;
+}
+async function trovaSimboli() {
+  const P = portafoglio(A, stato, PR.salvati(), TI.perPosizione());
+  const titoli = P.aperte.filter(p => !p.crypto && p.quote).map(p => ({ chiave: p.chiave, nome: p.nome }));
+  trovaInCorso = true; disegna();
+  const r = await TI.trovaSimboli(titoli);
+  trovaInCorso = false;
+  for (const x of r.daScegliere) ricerche[x.chiave] = { testo: x.testo, trovati: x.trovati };
+  if (r.errore) { erroreTitoli = r.errore; fermoTitoli = Date.now() + (r.tipo === 'limite' ? 3 * 3600000 : PR.OGNI_MS); }
+  else { erroreTitoli = ''; fermoTitoli = 0; }
+  if (r.daScegliere.length) for (const x of r.daScegliere) aperte.add('t-' + x.chiave);
+  disegna();
+  avviso(r.errore ? r.errore : r.collegati ? `Collegati ${r.collegati} titoli: il prezzo arriva tra un attimo.` : r.daScegliere.length ? 'Non riesco a scegliere da solo: apri «Dettagli» del titolo e premi «È questo».' : 'Fatto.');
+  if (r.collegati) prezziAllAvvio();
 }
 // In cima: il codice (manca / attivo) e un solo campo per cercare.
 let incollaAMano = false, provaCodice = false, daAbbinare = null;
@@ -698,7 +754,7 @@ function pInvestimenti() {
       ${p.corretto ? `<p class="nota"><b>Corretto a mano il ${dataLunga(p.corretto.il)}</b>: ${euro(p.corretto.importo)}${p.corretto.nuove ? ` + ${p.corretto.nuove} ${p.corretto.nuove === 1 ? 'operazione nuova' : 'operazioni nuove'} dopo quel giorno` : ''}. Il calcolo automatico darebbe ${euro(p.automatico)}.</p>` : `<p class="nota">Calcolato dall'estratto.</p>`}
       <form data-form="inv-corretto" data-chiave="${esc(p.chiave)}" class="form in-linea"><label>Correggi la cifra investita<input name="importo" inputmode="decimal" value="${campo(p.corretto ? p.corretto.importo : '')}" placeholder="€"></label><button class="btn piccolo">Ok</button></form>
       ${p.corretto ? `<button class="mini" data-az="inv-auto" data-chiave="${esc(p.chiave)}">Torna al calcolo automatico</button>` : ''}</li>`).join('')}</ul>`) : '';
-  return hero + (corretti.length ? `<p class="nota">Cifra corretta a mano il ${corretti.map(p => dataLunga(p.corretto.il)).filter((x, i, a) => a.indexOf(x) === i).join(', ')}.</p>` : '') + (P.aperte.length ? scheda('I tuoi titoli', fondi) : '') + regali + correggi + estratto +
+  return hero + rigaPrezzi(P) + (corretti.length ? `<p class="nota">Cifra corretta a mano il ${corretti.map(p => dataLunga(p.corretto.il)).filter((x, i, a) => a.indexOf(x) === i).join(', ')}.</p>` : '') + (P.aperte.length ? scheda('I tuoi titoli', fondi) : '') + regali + correggi + estratto +
     voce('valore', 'Quanto valgono oggi', notaValore + formValore) +
     voce('letto', 'Titoli letti, uno per uno', bloccoTitoli(R)) +
     voce('prezzi', 'Prezzi automatici (facoltativo)', statoCodice() + ricercaTitolo(P.aperte) + seguiti()) +
@@ -963,7 +1019,7 @@ function pDati() {
       <li>L'app non entra nel conto e non muove soldi: legge solo il file che carichi tu.</li>
       <li>Niente notifiche sul telefono: gli avvisi e la lezione proposta li trovi in <b>Oggi</b>.</li>
       <li>Se hai crypto, in Investimenti il telefono legge i prezzi da CoinPaprika: chiede sempre lo stesso elenco di 14 crypto e non manda nulla di tuo (il sito vede solo la connessione).</li>
-      <li>ETF e azioni: solo se salvi il tuo codice di Alpha Vantage. Gli arrivano le parole che cerchi, le sigle dei titoli scelti e il codice: può sapere quali titoli segui, mai quante quote o quanti soldi. Senza codice il valore lo scrivi tu.</li>
+      <li>ETF e azioni: solo se salvi il tuo codice di Alpha Vantage. Gli arrivano le parole che cerchi (anche il nome dei tuoi titoli, se premi «Trova i simboli»), le sigle dei titoli scelti e il codice: può sapere quali titoli segui, mai quante quote o quanti soldi. Senza codice il valore lo scrivi tu.</li>
       <li>${AVVERTENZA}</li></ul>`) +
     voce('novita', 'Novità', '<div id="novita" class="piccolo">…</div>') +
     voce('reset', 'Ricominciare da capo', `<p class="nota">Se le cifre non ti sembrano giuste: cancella tutto e ricondividi l'estratto conto.</p><button class="btn ko" data-az="cancella">Cancella tutti i dati e ricomincia</button>${pulitiAvvio ? `<p class="esito-dubbio">All'apertura ho tolto ${pulitiAvvio} movimenti con cifre non credibili o dati finti.</p>` : ''}`) +
@@ -1278,6 +1334,8 @@ document.addEventListener('click', e => {
   else if (az === 'cifra-no') { scrivoCifra = b.dataset.id; disegna(); const i = document.querySelector('[data-form="cifra"] input'); if (i) i.focus(); }
   else if (az === 'cifra-dopo') { cifreDopo.add(b.dataset.id); scrivoCifra = null; disegna(); }
   else if (az === 'incolla-codice') incollaCodice();
+  else if (az === 'passi-codice') { passiAperti = !passiAperti; disegna(); }
+  else if (az === 'trova-simboli') trovaSimboli();
   else if (az === 'aggiungi-titolo') {
     const x = { sigla: b.dataset.sigla, nome: b.dataset.nome, valuta: b.dataset.valuta };
     const liberi = x.valuta === 'EUR' ? portafoglio(A, stato).aperte.filter(p => !p.crypto && p.quote && !TI.scelti()[p.chiave]) : [];
@@ -1477,4 +1535,5 @@ async function riceviCondivisi() {
 }
 riceviCondivisi();
 novitaAllAvvio();
+prezziAllAvvio();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});

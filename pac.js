@@ -21,10 +21,10 @@ const somma = (l, f) => l.reduce((s, x) => s + f(x), 0);
 
 // Versamenti automatici del piano: acquisti «Piano di risparmio», senza quelli fatti con il bonus Saveback.
 export function versamenti(A) {
-  const piano = A.movs.filter(m => m.gruppo === 'investimento' && m.importo < 0 && /piano di risparmio|savings ?plan|sparplan/i.test((m.tipo || '') + ' ' + m.descr) && !/saveback|round.?up|arrotondament/i.test((m.tipo || '') + ' ' + m.descr));
+  const piano = A.movsInv.filter(m => m.gruppo === 'investimento' && m.importo < 0 && /piano di risparmio|savings ?plan|sparplan/i.test((m.tipo || '') + ' ' + m.descr) && !/saveback|round.?up|arrotondament/i.test((m.tipo || '') + ' ' + m.descr));
   // il bonus Saveback viene investito con la stessa causale: lo riconosco perché ha la stessa cifra di un bonus ricevuto da poco
   const tolti = new Set();
-  for (const b of A.movs.filter(m => m.gruppo === 'bonus' && m.importo > 0)) {
+  for (const b of A.movsInv.filter(m => m.gruppo === 'bonus' && m.importo > 0)) {
     const x = piano.find(m => !tolti.has(m) && Math.abs(-m.importo - b.importo) < 0.005 && Math.abs(M.giorniTra(b.data, m.data)) <= 7);
     if (x) tolti.add(x);
   }

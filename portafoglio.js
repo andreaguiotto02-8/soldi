@@ -40,8 +40,9 @@ export function posizione(p) {
     passi.push({ data: m.data, quote, costo, prezzo: ultimoPrezzo && ultimoPrezzo.prezzo });
   }
   return {
-    chiave: p.chiave, isin: p.isin, nome: p.nome, pianoMese: p.pianoMese, acquisti: p.acquisti, vendite: p.vendite, ultimo: p.ultimo,
-    completo, quote: completo ? quote : null, costo: completo ? costo : Math.max(0, p.versato), comprato, incassato,
+    chiave: p.chiave, isin: p.isin, nome: p.nome, pianoMese: p.pianoMese, acquisti: p.acquisti, vendite: p.vendite, ultimo: p.ultimo, corretto: p.corretto || null, automatico: p.automatico,
+    // se Otto ha corretto la cifra, quella vale come «pagato» (le quote restano quelle lette)
+    completo, quote: completo ? quote : null, costo: p.corretto ? Math.max(0, p.versato) : completo ? costo : Math.max(0, p.versato), comprato, incassato,
     realizzato: completo ? realizzato : null, prezzoMedio: completo && quote > POCO ? costo / quote : null,
     commissioni, tasse, ultimoPrezzo, passi, posseduto: completo ? quote > POCO : p.versato > 0.005
   };
@@ -101,7 +102,7 @@ export function portafoglio(A, stato, prezzi = {}, titoli = {}) {
   }
   const attuale = totale && (!fondi || totale.il >= (fondi.il || '')) ? totale : fondi;
   const guadagno = attuale ? attuale.valore - costo : null;
-  const saveback = A.movs.filter(m => m.gruppo === 'bonus').reduce((s, m) => s + m.importo, 0);
+  const saveback = A.movsInv.filter(m => m.gruppo === 'bonus').reduce((s, m) => s + m.importo, 0);
   return {
     aperte, chiuse, costo, attuale, guadagno, percento: guadagno != null && costo > 0 ? guadagno / costo * 100 : null,
     investito: Math.max(0, A.inv.posizioni.reduce((s, p) => s + p.versato, 0)), comprato: somma(tutte, p => p.comprato), incassato: somma(tutte, p => p.incassato),
@@ -140,7 +141,7 @@ export function cosaNoto(P, A, euro) {
     if (tot > 0) dice('Quanto pesa ogni fondo', [...P.aperte].sort((a, b) => di(b) - di(a)).map(p => `${p.nome}: ${pct(di(p) / tot * 100)}`).join(' · ') + (conValori ? ' (sul valore che hai scritto).' : ' (su quanto hai pagato).') + ' Più un fondo pesa, più il totale segue i suoi alti e bassi.');
   }
   // regolarità: mesi con almeno un acquisto negli ultimi 12 mesi finiti
-  const acquisti = A.movs.filter(m => m.gruppo === 'investimento' && m.importo < 0);
+  const acquisti = A.movsInv.filter(m => m.gruppo === 'investimento' && m.importo < 0);
   if (acquisti.length) {
     const fine = mese(A.fineDati || A.oggi), primo = mese(acquisti[0].data);
     const mesi = [];

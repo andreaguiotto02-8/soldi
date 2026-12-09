@@ -17,6 +17,8 @@ const CADENZE = [
   { id: 'anno', nome: 'ogni anno', da: 350, a: 380, anno: 1, mesi: 12, min: 2 }
 ];
 
+const QUOTIDIANE = new Set(['Spesa alimentare', 'Ristoranti e bar', 'Trasporti', 'Salute', 'Acquisti', 'Abbigliamento', 'Cura personale']);
+
 // prossimo addebito stimato: il primo giorno della serie che non è prima di "da"
 export function prossimoDopo(f, da) {
   let d = f.ultimo, giri = 0;
@@ -53,6 +55,8 @@ export function trovaRicorrenti(movs, fineDati) {
     const ult6 = giorni.slice(-6), imp6 = ult6.map(x => x.importo), med6 = mediana(imp6);
     const scarto = Math.max(...imp6.map(x => Math.abs(x - med6))) / (med6 || 1);
     const tolleranza = cad.anno >= 26 ? 0.1 : 0.2; // settimanale: solo importi quasi uguali, altrimenti è spesa casuale
+    // spesa di tutti i giorni (supermercato, bar, benzina, farmacia...): è fissa solo se l'importo è identico ogni volta (es. abbonamento bus)
+    if (QUOTIDIANE.has(giorni[giorni.length - 1].m.cat) && !(scarto <= 0.01 && giorni.length >= cad.min)) continue;
     let certa = giorni.length >= cad.min && scarto <= tolleranza;
     const comune = ult6.length >= 3 && scarto <= 0.6 && giorni.length >= Math.max(cad.min, 4);
     if (!certa && !(comune && cad.anno < 26)) continue; // importi troppo diversi: acquisti casuali

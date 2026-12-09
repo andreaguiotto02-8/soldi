@@ -18,7 +18,12 @@ import * as PR from './prezzi.js';
 import * as TI from './titoli.js';
 import { controllaTutto, periodiPerFonte } from './cifre.js';
 
-export const VERSIONE = '1.16.0';
+export const VERSIONE = '1.17.0';
+// solo per le prove: riaccende le vecchie domande sui negozi (nell'app vera sono spente)
+if (new URLSearchParams(location.search).has('chiedi')) M.OPZIONI.chiediNegozi = true;
+// Prima di ANALISI_DAL l'app raccoglie e ordina i dati senza chiedere nulla e senza giudizi (decisione di Otto, 9/12/2026).
+const analisi = () => M.analisiAttiva(A.oggi);
+const RACCOLTA = `<p><b>Sto raccogliendo i tuoi dati.</b></p><p class="piccolo">L'analisi vera (abitudini di spesa, budget, avvisi, piano) parte da fine dicembre 2026, quando c'è lo stipendio e un mese pulito. Fino ad allora l'estratto conto resta qui come archivio e non ti chiedo niente.</p>`;
 const LETTORE = 3; // versione del lettore: i movimenti letti da versioni precedenti vengono sostituiti quando si ricarica lo stesso periodo
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
@@ -157,12 +162,12 @@ function caselle() {
   return `<div class="caselle">
     ${casella('spese', 'Spese', r ? euro(r.spese, true) : '—', r ? nomeMese(r.mese) : 'nessuna spesa')}
     ${casella('investimenti', 'Investimenti', P.attuale ? euro(P.attuale.valore, true) : euro(P.costo, true), P.attuale ? `<span class="${colore(P.guadagno)}">${conSegno(P.guadagno)}</span>` : 'pagati')}
-    ${casella('budget', 'Budget', A.perGiorno != null ? euro(A.perGiorno, true) : '—', 'al giorno')}
+    ${casella('budget', 'Budget', analisi() && A.perGiorno != null ? euro(A.perGiorno, true) : '—', analisi() ? 'al giorno' : 'da fine dicembre')}
     ${casella('impara', 'Impara', 'Lezioni', 'soldi in parole semplici')}</div>`;
 }
 function pAltro() {
   const n = A.domande.length;
-  const voci = [['budget', 'Budget', 'quanto spendere per ogni cosa'], ['impara', 'Impara', 'lezioni brevi'], ['domande', 'Domande' + (n ? ` (${n})` : ''), 'dimmi dove mettere le spese'], ['obiettivi', 'Obiettivi', 'quanto vuoi mettere da parte'], ['dati', 'Dati', 'carica l\'estratto conto, copia di sicurezza, novità']];
+  const voci = [['budget', 'Budget', analisi() ? 'quanto spendere per ogni cosa' : 'parte a fine dicembre'], ['impara', 'Impara', 'lezioni brevi'], ...(n ? [['domande', 'Domande (' + n + ')', 'una cosa importante da chiarire']] : []), ['obiettivi', 'Obiettivi', 'quanto vuoi mettere da parte'], ['dati', 'Dati', 'carica l\'estratto conto, copia di sicurezza, novità']];
   return `<div class="caselle una">${voci.map(([id, nome, cosa]) => `<a class="casella" href="#${id}"><b>${nome}</b><small>${cosa}</small></a>`).join('')}</div>`;
 }
 
@@ -171,7 +176,9 @@ function pOggi() {
   if (!stato.movimenti.length) return benvenuto();
   const avvisi = M.avvisiDiOggi(A, stato);
   let testa;
-  if (A.saldo == null) {
+  if (!analisi()) {
+    testa = scheda('Oggi', RACCOLTA, 'evidenza');
+  } else if (A.saldo == null) {
     testa = scheda('Oggi', `<p>L'estratto conto non ha il saldo. Scrivi quanto hai sul conto adesso e calcolo quanto puoi spendere al giorno.</p>${formSaldo()}`);
   } else {
     const fine = A.stip ? `fino allo stipendio del ${dataBreve(A.fineCiclo)}` : `fino a fine mese`;
@@ -187,7 +194,7 @@ function pOggi() {
         ${riga('= liberi da spendere', euro(A.liberi), 'totale')}
       </div>${formSaldo()}</details>`, 'evidenza');
   }
-  const elencoAvvisi = avvisi.length
+  const elencoAvvisi = !analisi() ? '<p>Nessun avviso: partono con l\'analisi, a fine dicembre.</p>' : avvisi.length
     ? avvisi.map(a => `<div class="avviso ${a.liv}"><b><span class="etich">${etichette[a.liv]}:</span> ${esc(a.titolo)}</b><p>${esc(a.testo)}</p></div>`).join('')
     : '<p>Nessun avviso oggi.</p>';
   const segnaSpesa = `<form data-form="spesa" class="form">
@@ -198,7 +205,7 @@ function pOggi() {
     </form><p class="nota">Sparisce da sola quando carichi l'estratto di quei giorni.</p>`;
   return (A.saldo == null ? caselle() + testa : testa + caselle()) + schedaCifre() + schedaPeriodo() + schedaStipendio() + avvisoBudget() + avvisoDomande() +
     voce('segna', 'Segna una spesa', segnaSpesa) +
-    voce('avvisi', 'Avvisi di oggi' + (avvisi.length ? ` (${avvisi.length})` : ''), elencoAvvisi) +
+    (analisi() ? voce('avvisi', 'Avvisi di oggi' + (avvisi.length ? ` (${avvisi.length})` : ''), elencoAvvisi) : '') +
     voce('grafici', 'Giorno per giorno e ultimi movimenti', giornoPerGiorno() + ultimi()) + avvisoLezione();
 }
 function formSaldo() {
@@ -308,7 +315,7 @@ function comeDecido() {
       <li><b>Spese corrette da te:</b> se hai cambiato la categoria o risposto a una domanda, vale quello.</li>
       <li><b>Tasse e commissioni:</b> quando è scritto (imposta, commissione…).</li>
       <li><b>Parole note nel nome:</b> per esempio «Esselunga» è spesa alimentare, «Netflix» abbonamento, «Trenitalia» trasporti, «farmacia» salute.</li>
-      <li>Se niente di questo si applica, resta in <b>«${M.DA_CONTROLLARE}»</b> e ti faccio una domanda (non per le cifre sotto i 10 € viste una volta sola).</li>
+      <li>Se niente di questo si applica, resta in <b>«${M.DA_CONTROLLARE}»</b>, senza farti domande: se vuoi, la cambi tu in «Spese».</li>
     </ol>
     <p class="nota">Sono regole semplici e possono sbagliare: per correggere cambia la categoria in «Spese». L'intelligenza artificiale non legge i tuoi movimenti.</p>`);
 }
@@ -650,6 +657,7 @@ function schedaStipendio() {
   const s = A.stip, oggi = A.oggi;
   let h = '';
   if (s && s.trovato) h += `<p class="piccolo stip-letto">Stipendio letto: <b>${euro(s.importo)}</b> del ${dataLunga(s.ultimo)}.</p>`;
+  if (!analisi()) return h; // niente domande né richiami fino all'analisi vera
   for (const m of (s && s.extra) || []) {
     if (M.giorniTra(m.data, oggi) > 90) continue;
     h += scheda('', `<p>Il ${dataLunga(m.data)} è arrivato un bonifico del datore di lavoro di <b>${euro(m.importo)}</b>, diverso dal solito. L'ho contato come <b>entrata straordinaria</b>.</p>${bt('extra-ok', 'Va bene così', `data-id="${esc(m.id)}"`)}${bt('extra-stipendio', 'Era lo stipendio', `data-id="${esc(m.id)}"`)}`, 'evidenza');
@@ -662,6 +670,7 @@ function schedaStipendio() {
 const STATI = { quasi: 'Sei oltre l\'80%', pieno: 'Budget raggiunto' };
 const statoVoce = r => r.speso > r.budget + 0.005 ? `Oltre di ${euro(r.speso - r.budget)}` : STATI[r.livello] || (r.tipo === 'scelta' ? '' : `Restano ${euro(r.budget - r.speso)}`);
 function avvisoBudget() {
+  if (!analisi()) return '';
   const B = BU.calcola(A, stato);
   const l = B.righe.filter(r => r.livello && r.budget > 0);
   if (!l.length) return '';
@@ -673,6 +682,7 @@ const barra = r => `<span class="traccia bud ${r.livello}"><span style="width:${
 const notaVoce = r => (r.budget > 0 || r.speso > 0 ? statoVoce(r) : '') + (r.scelto && r.tipo !== 'scelta' ? ` · scelto da te (proposta ${euro(r.proposta, true)})` : '');
 function pBudget() {
   if (!stato.movimenti.length) return benvenuto();
+  if (!analisi()) return scheda('Budget', RACCOLTA + '<p class="nota">Soldi propone, decidi tu. Non è consulenza finanziaria.</p>', 'evidenza') + schedaStipendio();
   const B = BU.calcola(A, stato);
   const ultimoGiorno = M.piuGiorni(B.fine, -1);
   const spese = B.righe.filter(r => r.tipo !== 'scelta'), scelte = B.righe.filter(r => r.tipo === 'scelta');

@@ -1,24 +1,239 @@
 [
- {"ver": "1.18.1", "il": "2026-12-09", "cosa": ["Gli acquisti di ETF di Trade Republic vengono letti in più modi (acquisto, piano di accumulo, ordini con altri nomi). Una riga che non capisco non sparisce più: la trovi in «Righe non capite».", "In «Estratto letto» e in Investimenti (voce «Cosa ho letto dall'estratto») vedi: ultima data letta, quanti acquisti e vendite, euro investiti e l'elenco dei titoli trovati.", "Le azioni regalate o i bonus di Trade Republic non sono più messi tra i tuoi investimenti: stanno in una scheda a parte, «Regalo/bonus», con scritto cosa dice il file.", "Se l'estratto finisce prima di oggi, in Investimenti compare: «L'estratto arriva fino al …: carica uno più recente»."]},
- {"ver": "1.18.0", "il": "2026-12-09", "cosa": ["Nuova schermata «Fisse e abbonamenti»: la apri dalla Home. In alto vedi quanto spendi di fisso ogni mese e quanto resta rispetto allo stipendio medio.", "Trovo da solo i pagamenti che tornano ogni mese, ogni anno o ogni tanto, leggendo tutto l'estratto conto. Per ognuno: importo, ogni quanto, prossimo addebito stimato e da quando.", "Un segno ti dice quali sono aumentati di prezzo o fermi da mesi. Quelli incerti stanno in «Forse fisso».", "Con un tocco su «Nascondi» togli una voce dal totale; la ritrovi in «Nascosti» e la rimetti quando vuoi.", "In «Home» compare un avviso se un addebito è previsto entro 5 giorni.", "Sono solo fatti letti dai tuoi dati, che restano sul telefono."]},
- {"ver": "1.17.1", "il": "2026-12-09", "cosa": ["Investimenti non mostra più 0 €: vedi subito quanto hai investito (acquisti meno vendite), anche se non hai scritto il valore di oggi.", "Gli acquisti di ETF letti dall'estratto conto di Trade Republic ora vengono sempre contati.", "Nel riquadro «Estratto letto» c'è una riga con quanti acquisti e quanti euro investiti ho letto."]},
- {"ver": "1.17.0", "il": "2026-12-09", "cosa": ["Non ti faccio più domande sui negozi: quello che non riconosco resta in «Da controllare».", "L'estratto conto che hai caricato resta qui come archivio: non l'ho toccato.", "L'analisi vera (abitudini di spesa, budget, avvisi, piano) parte da fine dicembre 2026.", "Fino ad allora Soldi raccoglie e ordina i dati, senza giudizi né consigli."]},
- {"ver": "1.16.0", "il": "2026-12-08", "cosa": ["Più semplice: nella Home trovi Spese, Investimenti, Budget e Impara. Il resto è in «Altro».", "In «Investimenti» c'è subito «Cerca un titolo»: tocca «Aggiungi» e vedi il prezzo.", "Controllo le cifre da solo; se una non mi convince te la chiedo, una alla volta.", "Nella Home e in «Dati» vedi da che giorno a che giorno arrivano i dati."]},
- {"ver": "1.15.0", "il": "2026-12-07", "cosa": ["Il Lenovo ora salva i prezzi delle crypto in un tuo archivio privato.", "In «Dati» puoi incollare una chiave personale per leggerli da lì: è facoltativo.", "Senza chiave non cambia niente: le crypto si aggiornano da sole come prima.", "ETF e fondi non sono in quell'archivio: per loro non cambia niente."]},
- {"ver": "1.14.0", "il": "2026-12-05", "cosa": ["ETF e azioni possono aggiornarsi da soli, una volta al giorno, con un codice gratuito di Alpha Vantage.", "In «Investimenti» c'è il riquadro «Prezzi di ETF e azioni» con i passi per avere il codice.", "Salvato il codice, cerchi ogni titolo e premi «È questo»: così vediamo se i tuoi ci sono.", "Ad Alpha Vantage arrivano solo i nomi o le sigle dei titoli, mai quote o soldi.", "Da fare tu: apri Soldi due volte, prendi il codice e incollalo."]},
- {"ver": "1.13.0", "il": "2026-12-04", "cosa": ["Se hai crypto, il loro valore in «Investimenti» ora si calcola da solo, con l'ora del prezzo (fonte: CoinPaprika).", "Ti avviso se il prezzo ha più di 2 ore.", "Si chiede sempre lo stesso elenco di 14 crypto: non parte nulla di tuo.", "Fondi ed ETF non cambiano: il valore lo scrivi ancora tu."]},
- {"ver": "1.12.0", "il": "2026-12-04", "cosa": ["Nuovo «Budget»: una proposta per ogni voce di spesa, basata su quanto spendi davvero. Tre modi: «Come spendo ora», «Un po' meno», «Piano risparmio». Ogni cifra la cambi tu.", "Il mese ora va da uno stipendio all'altro. Conta solo il bonifico del tuo datore di lavoro; ti scrivo quale ho letto.", "Barre per voce, avviso all'80% e al 100%, quanto puoi spendere oggi e budget settimana per settimana.", "Investimenti e conto Revolut: le cifre le scegli solo tu. Il saldo Revolut si scrive a mano.", "«Obiettivi» ora si apre dal fondo di «Budget».", "Soldi propone, decidi tu. Non è consulenza finanziaria. Da fare tu: apri Soldi due volte."]},
- {"ver": "1.11.0", "il": "2026-12-04", "cosa": ["Nuovo «Piano di accumulo»: lo apri da «Impara» o da «Investimenti».", "Vedi i versamenti automatici che fai ora, fondo per fondo.", "Provi un importo e una durata con tre esempi inventati (non previsioni) e vedi quanto ti resta in media ogni mese.", "Ci sono 7 domande da farti prima di decidere: le tue risposte restano salvate.", "Non dice quale fondo scegliere né quanto mettere: decidi tu.", "Da fare tu: niente. Apri Soldi due volte per vedere la nuova versione."]},
- {"ver": "1.10.0", "il": "2026-12-04", "cosa": ["Nuova sezione «Impara»: 13 lezioni brevi, una cosa alla volta, con esempi presi dai tuoi dati quando ci sono.", "Alla fine di ogni lezione un mini-quiz. Il tasto «Non ho capito» la ridice più semplice.", "Glossario con la ricerca e un simulatore con tre esempi (prudente, medio, difficile): sono ipotesi, non previsioni.", "Al massimo una volta a settimana in «Oggi» ti propongo una lezione. Si può spegnere.", "Serve a imparare, non è consulenza finanziaria: non dice cosa comprare o vendere.", "Da fare tu: niente. Apri Soldi due volte per vedere la nuova versione."]},
- { "ver": "1.9.0", "il": "2026-12-04", "cosa": ["«Investimenti» rifatta: valore, quanto hai pagato, guadagno o perdita, andamento mese per mese e peso di ogni fondo.", "Nuova scheda «Cosa noto»: fatti e spiegazioni, senza dire cosa comprare o vendere.", "I prezzi non si aggiornano da soli: il valore di oggi lo scrivi tu. Ti avviso se è vecchio o sembra sbagliato.", "Da fare tu: apri Soldi due volte, carica di nuovo il file CSV (servono le quote) e scrivi il valore di oggi."] },
- { "ver": "1.8.0", "il": "2026-12-04", "cosa": ["In «Domande» ora puoi anche rispondere scrivendo: c'è il campo «Scrivi tu» sotto i pulsanti.", "Se scrivi una categoria che non c'è, la creo e te la propongo le volte dopo.", "Puoi anche spiegare (per esempio «è un regalo» o «non è una spesa, è un trasferimento»): tengo la nota per quel negozio.", "Se non capisco non tiro a indovinare: ti chiedo, con un tocco.", "La risposta vale per tutti i movimenti di quel negozio (ti dico quanti) e la puoi cambiare quando vuoi in «Le tue risposte»."] },
- { "ver": "1.7.0", "il": "2026-12-04", "cosa": ["Ora leggo il file CSV di Trade Republic («Esportazione operazioni»): è più preciso del PDF, che resta come seconda scelta.", "Nella schermata di caricamento c'è scritto come scaricarlo.", "Dopo il caricamento vedi periodo, numero di righe, spese con carta mese per mese, entrate e quanto hai investito.", "Prelievi, soldi spostati tra i tuoi conti e PayPal non contano come spese o entrate.", "Ricaricare lo stesso file non crea doppioni.", "Da fare tu: apri Soldi due volte e carica il file CSV."] },
- { "ver": "1.6.0", "il": "2026-12-04", "cosa": ["Nuova sezione «Domande»: quando non so dove mettere un nome te lo chiedo, uno alla volta, con un tocco. Il numerino ti dice quante sono. Se non rispondi non si blocca niente: restano «Da controllare».", "Dopo ogni caricamento c'è il riquadro «Controllo cifre»: saldi, cifre fuori scala, date, doppioni, segni e totali dei mesi. Tutto ok oppure le righe da guardare.", "Fino a ottobre 2026 i bonifici da Intesa sono «Trasferimento da Intesa», non stipendio. Le spese di quei mesi contano tutte. In «Spese» c'è il riquadro «Periodi».", "In «Domande» c'è la scheda «Come decido la categoria».", "Da fare tu: apri Soldi due volte, condividi l'estratto conto da Trade Republic, guarda «Controllo cifre» e rispondi alle domande quando vuoi."] },
- { "ver": "1.5.0", "il": "2026-12-03", "cosa": ["Nuovo aspetto, uguale alle altre app di Otto: scuro, con barra a icone in basso (menu in alto sul PC).", "Segnare una spesa è più veloce: il modulo è subito in «Oggi».", "Obiettivi per primi; il calcolatore si apre solo se serve.", "In «Dati» le voci lunghe si aprono con un tocco.", "Funzioni e dati restano gli stessi."] },
- { "ver": "1.4.0", "il": "2026-12-03", "cosa": ["Estratti conto lunghi (anche 3 anni, più di 2000 movimenti): Soldi li legge una pagina alla volta con una barra di avanzamento, senza bloccare il telefono. Puoi premere «Interrompi».", "Lettura delle cifre più sicura: ogni riga viene provata in più modi e vale solo quello che fa tornare il saldo. Corretti importi uniti a quelli vicini, saldo scambiato per importo, colonne entrate/uscite scambiate, segni meno diversi, righe di «saldo riportato» e righe spezzate tra due pagine.", "Se i conti non tornano (saldo iniziale + movimenti ≠ saldo finale) Soldi NON salva da solo: ti mostra la differenza e le righe sospette e ti lascia scegliere se salvare solo le righe sicure.", "La schermata «Estratto letto» ora mostra periodo, numero di movimenti, entrate e uscite anno per anno, il controllo dei conti e, in parole semplici, cosa non è stato letto.", "Se un estratto è troppo lungo (oltre 400 pagine) Soldi lo dice e spiega come dividerlo per anno. I movimenti letti dalle versioni vecchie vengono rimessi a posto quando ricarichi lo stesso periodo, e un avviso «Da rileggere» ti ricorda di farlo.", "Da fare tu: apri Soldi due volte per prendere la nuova versione, vai in Dati, premi «Cancella tutti i dati e ricomincia» e ricondividi l'estratto conto da Trade Republic. Se compare «I conti non tornano», mandami una schermata (non il file)."] },
- { "ver": "1.3.1", "il": "2026-12-02", "cosa": ["Corretti gli importi enormi: un singolo movimento sopra 100.000 euro viene segnalato come «da controllare» e non viene sommato. All'apertura Soldi toglie da solo i movimenti con cifre assurde e i dati finti mischiati a quelli veri.", "In Dati, in alto, c'è «Cancella tutti i dati e ricomincia». I dati finti non si possono più riaggiungere dopo aver caricato un estratto vero. Ogni caricamento ha il suo nome e il tasto «Togli».", "Da fare tu: apri Soldi due volte per prendere la nuova versione, vai in Dati, premi «Cancella tutti i dati e ricomincia» e poi ricondividi l'estratto conto da Trade Republic."] },
- { "ver": "1.3.0", "il": "2026-12-02", "cosa": ["Dopo ogni caricamento compare subito una schermata «Estratto letto»: quanti movimenti, quanti nuovi, da quando a quando, il saldo e i primi movimenti. Con il tasto «Annulla questo caricamento» li togli.", "Lettura dell'estratto di Trade Republic più robusta: date scritte su più righe, colonne entrate/uscite, estratti al contrario. Ogni importo viene controllato con il saldo scritto nell'estratto.", "Se una riga non torna, Soldi lo dice («Non sono sicuro di queste righe») e non la aggiunge, invece di mostrare cifre sbagliate. I movimenti già letti male dalla versione precedente nello stesso periodo vengono rimessi a posto.", "Da fare tu: apri Soldi due volte per prendere la nuova versione, poi condividi di nuovo l'estratto conto da Trade Republic e guarda la schermata «Estratto letto». Se le cifre non ti tornano, premi «Annulla questo caricamento» e dimmelo (senza mandarmi il file)."] },
- { "ver": "1.2.0", "il": "2026-12-01", "cosa": ["Soldi compare nel menu «Condividi» del telefono: da Trade Republic condividi l'estratto conto (PDF) e scegli Soldi, che lo legge subito.", "Funziona solo con l'app installata sul telefono («Aggiungi a schermata Home»). Il file resta sul telefono e viene tolto appena letto."] },
- { "ver": "1.1.0", "il": "2026-12-01", "cosa": ["Consigli di Claude sugli investimenti, solo se premi il pulsante e solo con totali arrotondati."] },
- { "ver": "1.0.0", "il": "2026-12-01", "cosa": ["Prima versione: spese, investimenti e obiettivi da Trade Republic."] }
+ {
+  "ver": "1.19.0",
+  "il": "2026-12-09",
+  "cosa": [
+   "Home rifatta: solo 4 blocchi grandi. Quanto ho investito, Spese fisse al mese, Quanto posso spendere, e «Da controllare» solo se serve.",
+   "Investimenti: in alto la cifra grande «Hai investito» (acquisti meno vendite), anche se non conosco il prezzo di oggi. Regali e bonus restano a parte.",
+   "Fisse: nuova voce in basso con il totale al mese e l'elenco di abbonamenti e pagamenti che tornano. Spesa, bar e benzina non contano come fisse.",
+   "«Estratto letto»: un riquadro semplice con ultima data, acquisti letti, euro investiti e righe non capite.",
+   "Tutto il resto (Spese, Budget, Impara, Obiettivi, Dati) è sotto «Altro». Tolte le ripetizioni."
+  ]
+ },
+ {
+  "ver": "1.18.1",
+  "il": "2026-12-09",
+  "cosa": [
+   "Gli acquisti di ETF di Trade Republic vengono letti in più modi (acquisto, piano di accumulo, ordini con altri nomi). Una riga che non capisco non sparisce più: la trovi in «Righe non capite».",
+   "In «Estratto letto» e in Investimenti (voce «Cosa ho letto dall'estratto») vedi: ultima data letta, quanti acquisti e vendite, euro investiti e l'elenco dei titoli trovati.",
+   "Le azioni regalate o i bonus di Trade Republic non sono più messi tra i tuoi investimenti: stanno in una scheda a parte, «Regalo/bonus», con scritto cosa dice il file.",
+   "Se l'estratto finisce prima di oggi, in Investimenti compare: «L'estratto arriva fino al …: carica uno più recente»."
+  ]
+ },
+ {
+  "ver": "1.18.0",
+  "il": "2026-12-09",
+  "cosa": [
+   "Nuova schermata «Fisse e abbonamenti»: la apri dalla Home. In alto vedi quanto spendi di fisso ogni mese e quanto resta rispetto allo stipendio medio.",
+   "Trovo da solo i pagamenti che tornano ogni mese, ogni anno o ogni tanto, leggendo tutto l'estratto conto. Per ognuno: importo, ogni quanto, prossimo addebito stimato e da quando.",
+   "Un segno ti dice quali sono aumentati di prezzo o fermi da mesi. Quelli incerti stanno in «Forse fisso».",
+   "Con un tocco su «Nascondi» togli una voce dal totale; la ritrovi in «Nascosti» e la rimetti quando vuoi.",
+   "In «Home» compare un avviso se un addebito è previsto entro 5 giorni.",
+   "Sono solo fatti letti dai tuoi dati, che restano sul telefono."
+  ]
+ },
+ {
+  "ver": "1.17.1",
+  "il": "2026-12-09",
+  "cosa": [
+   "Investimenti non mostra più 0 €: vedi subito quanto hai investito (acquisti meno vendite), anche se non hai scritto il valore di oggi.",
+   "Gli acquisti di ETF letti dall'estratto conto di Trade Republic ora vengono sempre contati.",
+   "Nel riquadro «Estratto letto» c'è una riga con quanti acquisti e quanti euro investiti ho letto."
+  ]
+ },
+ {
+  "ver": "1.17.0",
+  "il": "2026-12-09",
+  "cosa": [
+   "Non ti faccio più domande sui negozi: quello che non riconosco resta in «Da controllare».",
+   "L'estratto conto che hai caricato resta qui come archivio: non l'ho toccato.",
+   "L'analisi vera (abitudini di spesa, budget, avvisi, piano) parte da fine dicembre 2026.",
+   "Fino ad allora Soldi raccoglie e ordina i dati, senza giudizi né consigli."
+  ]
+ },
+ {
+  "ver": "1.16.0",
+  "il": "2026-12-08",
+  "cosa": [
+   "Più semplice: nella Home trovi Spese, Investimenti, Budget e Impara. Il resto è in «Altro».",
+   "In «Investimenti» c'è subito «Cerca un titolo»: tocca «Aggiungi» e vedi il prezzo.",
+   "Controllo le cifre da solo; se una non mi convince te la chiedo, una alla volta.",
+   "Nella Home e in «Dati» vedi da che giorno a che giorno arrivano i dati."
+  ]
+ },
+ {
+  "ver": "1.15.0",
+  "il": "2026-12-07",
+  "cosa": [
+   "Il Lenovo ora salva i prezzi delle crypto in un tuo archivio privato.",
+   "In «Dati» puoi incollare una chiave personale per leggerli da lì: è facoltativo.",
+   "Senza chiave non cambia niente: le crypto si aggiornano da sole come prima.",
+   "ETF e fondi non sono in quell'archivio: per loro non cambia niente."
+  ]
+ },
+ {
+  "ver": "1.14.0",
+  "il": "2026-12-05",
+  "cosa": [
+   "ETF e azioni possono aggiornarsi da soli, una volta al giorno, con un codice gratuito di Alpha Vantage.",
+   "In «Investimenti» c'è il riquadro «Prezzi di ETF e azioni» con i passi per avere il codice.",
+   "Salvato il codice, cerchi ogni titolo e premi «È questo»: così vediamo se i tuoi ci sono.",
+   "Ad Alpha Vantage arrivano solo i nomi o le sigle dei titoli, mai quote o soldi.",
+   "Da fare tu: apri Soldi due volte, prendi il codice e incollalo."
+  ]
+ },
+ {
+  "ver": "1.13.0",
+  "il": "2026-12-04",
+  "cosa": [
+   "Se hai crypto, il loro valore in «Investimenti» ora si calcola da solo, con l'ora del prezzo (fonte: CoinPaprika).",
+   "Ti avviso se il prezzo ha più di 2 ore.",
+   "Si chiede sempre lo stesso elenco di 14 crypto: non parte nulla di tuo.",
+   "Fondi ed ETF non cambiano: il valore lo scrivi ancora tu."
+  ]
+ },
+ {
+  "ver": "1.12.0",
+  "il": "2026-12-04",
+  "cosa": [
+   "Nuovo «Budget»: una proposta per ogni voce di spesa, basata su quanto spendi davvero. Tre modi: «Come spendo ora», «Un po' meno», «Piano risparmio». Ogni cifra la cambi tu.",
+   "Il mese ora va da uno stipendio all'altro. Conta solo il bonifico del tuo datore di lavoro; ti scrivo quale ho letto.",
+   "Barre per voce, avviso all'80% e al 100%, quanto puoi spendere oggi e budget settimana per settimana.",
+   "Investimenti e conto Revolut: le cifre le scegli solo tu. Il saldo Revolut si scrive a mano.",
+   "«Obiettivi» ora si apre dal fondo di «Budget».",
+   "Soldi propone, decidi tu. Non è consulenza finanziaria. Da fare tu: apri Soldi due volte."
+  ]
+ },
+ {
+  "ver": "1.11.0",
+  "il": "2026-12-04",
+  "cosa": [
+   "Nuovo «Piano di accumulo»: lo apri da «Impara» o da «Investimenti».",
+   "Vedi i versamenti automatici che fai ora, fondo per fondo.",
+   "Provi un importo e una durata con tre esempi inventati (non previsioni) e vedi quanto ti resta in media ogni mese.",
+   "Ci sono 7 domande da farti prima di decidere: le tue risposte restano salvate.",
+   "Non dice quale fondo scegliere né quanto mettere: decidi tu.",
+   "Da fare tu: niente. Apri Soldi due volte per vedere la nuova versione."
+  ]
+ },
+ {
+  "ver": "1.10.0",
+  "il": "2026-12-04",
+  "cosa": [
+   "Nuova sezione «Impara»: 13 lezioni brevi, una cosa alla volta, con esempi presi dai tuoi dati quando ci sono.",
+   "Alla fine di ogni lezione un mini-quiz. Il tasto «Non ho capito» la ridice più semplice.",
+   "Glossario con la ricerca e un simulatore con tre esempi (prudente, medio, difficile): sono ipotesi, non previsioni.",
+   "Al massimo una volta a settimana in «Oggi» ti propongo una lezione. Si può spegnere.",
+   "Serve a imparare, non è consulenza finanziaria: non dice cosa comprare o vendere.",
+   "Da fare tu: niente. Apri Soldi due volte per vedere la nuova versione."
+  ]
+ },
+ {
+  "ver": "1.9.0",
+  "il": "2026-12-04",
+  "cosa": [
+   "«Investimenti» rifatta: valore, quanto hai pagato, guadagno o perdita, andamento mese per mese e peso di ogni fondo.",
+   "Nuova scheda «Cosa noto»: fatti e spiegazioni, senza dire cosa comprare o vendere.",
+   "I prezzi non si aggiornano da soli: il valore di oggi lo scrivi tu. Ti avviso se è vecchio o sembra sbagliato.",
+   "Da fare tu: apri Soldi due volte, carica di nuovo il file CSV (servono le quote) e scrivi il valore di oggi."
+  ]
+ },
+ {
+  "ver": "1.8.0",
+  "il": "2026-12-04",
+  "cosa": [
+   "In «Domande» ora puoi anche rispondere scrivendo: c'è il campo «Scrivi tu» sotto i pulsanti.",
+   "Se scrivi una categoria che non c'è, la creo e te la propongo le volte dopo.",
+   "Puoi anche spiegare (per esempio «è un regalo» o «non è una spesa, è un trasferimento»): tengo la nota per quel negozio.",
+   "Se non capisco non tiro a indovinare: ti chiedo, con un tocco.",
+   "La risposta vale per tutti i movimenti di quel negozio (ti dico quanti) e la puoi cambiare quando vuoi in «Le tue risposte»."
+  ]
+ },
+ {
+  "ver": "1.7.0",
+  "il": "2026-12-04",
+  "cosa": [
+   "Ora leggo il file CSV di Trade Republic («Esportazione operazioni»): è più preciso del PDF, che resta come seconda scelta.",
+   "Nella schermata di caricamento c'è scritto come scaricarlo.",
+   "Dopo il caricamento vedi periodo, numero di righe, spese con carta mese per mese, entrate e quanto hai investito.",
+   "Prelievi, soldi spostati tra i tuoi conti e PayPal non contano come spese o entrate.",
+   "Ricaricare lo stesso file non crea doppioni.",
+   "Da fare tu: apri Soldi due volte e carica il file CSV."
+  ]
+ },
+ {
+  "ver": "1.6.0",
+  "il": "2026-12-04",
+  "cosa": [
+   "Nuova sezione «Domande»: quando non so dove mettere un nome te lo chiedo, uno alla volta, con un tocco. Il numerino ti dice quante sono. Se non rispondi non si blocca niente: restano «Da controllare».",
+   "Dopo ogni caricamento c'è il riquadro «Controllo cifre»: saldi, cifre fuori scala, date, doppioni, segni e totali dei mesi. Tutto ok oppure le righe da guardare.",
+   "Fino a ottobre 2026 i bonifici da Intesa sono «Trasferimento da Intesa», non stipendio. Le spese di quei mesi contano tutte. In «Spese» c'è il riquadro «Periodi».",
+   "In «Domande» c'è la scheda «Come decido la categoria».",
+   "Da fare tu: apri Soldi due volte, condividi l'estratto conto da Trade Republic, guarda «Controllo cifre» e rispondi alle domande quando vuoi."
+  ]
+ },
+ {
+  "ver": "1.5.0",
+  "il": "2026-12-03",
+  "cosa": [
+   "Nuovo aspetto, uguale alle altre app di Otto: scuro, con barra a icone in basso (menu in alto sul PC).",
+   "Segnare una spesa è più veloce: il modulo è subito in «Oggi».",
+   "Obiettivi per primi; il calcolatore si apre solo se serve.",
+   "In «Dati» le voci lunghe si aprono con un tocco.",
+   "Funzioni e dati restano gli stessi."
+  ]
+ },
+ {
+  "ver": "1.4.0",
+  "il": "2026-12-03",
+  "cosa": [
+   "Estratti conto lunghi (anche 3 anni, più di 2000 movimenti): Soldi li legge una pagina alla volta con una barra di avanzamento, senza bloccare il telefono. Puoi premere «Interrompi».",
+   "Lettura delle cifre più sicura: ogni riga viene provata in più modi e vale solo quello che fa tornare il saldo. Corretti importi uniti a quelli vicini, saldo scambiato per importo, colonne entrate/uscite scambiate, segni meno diversi, righe di «saldo riportato» e righe spezzate tra due pagine.",
+   "Se i conti non tornano (saldo iniziale + movimenti ≠ saldo finale) Soldi NON salva da solo: ti mostra la differenza e le righe sospette e ti lascia scegliere se salvare solo le righe sicure.",
+   "La schermata «Estratto letto» ora mostra periodo, numero di movimenti, entrate e uscite anno per anno, il controllo dei conti e, in parole semplici, cosa non è stato letto.",
+   "Se un estratto è troppo lungo (oltre 400 pagine) Soldi lo dice e spiega come dividerlo per anno. I movimenti letti dalle versioni vecchie vengono rimessi a posto quando ricarichi lo stesso periodo, e un avviso «Da rileggere» ti ricorda di farlo.",
+   "Da fare tu: apri Soldi due volte per prendere la nuova versione, vai in Dati, premi «Cancella tutti i dati e ricomincia» e ricondividi l'estratto conto da Trade Republic. Se compare «I conti non tornano», mandami una schermata (non il file)."
+  ]
+ },
+ {
+  "ver": "1.3.1",
+  "il": "2026-12-02",
+  "cosa": [
+   "Corretti gli importi enormi: un singolo movimento sopra 100.000 euro viene segnalato come «da controllare» e non viene sommato. All'apertura Soldi toglie da solo i movimenti con cifre assurde e i dati finti mischiati a quelli veri.",
+   "In Dati, in alto, c'è «Cancella tutti i dati e ricomincia». I dati finti non si possono più riaggiungere dopo aver caricato un estratto vero. Ogni caricamento ha il suo nome e il tasto «Togli».",
+   "Da fare tu: apri Soldi due volte per prendere la nuova versione, vai in Dati, premi «Cancella tutti i dati e ricomincia» e poi ricondividi l'estratto conto da Trade Republic."
+  ]
+ },
+ {
+  "ver": "1.3.0",
+  "il": "2026-12-02",
+  "cosa": [
+   "Dopo ogni caricamento compare subito una schermata «Estratto letto»: quanti movimenti, quanti nuovi, da quando a quando, il saldo e i primi movimenti. Con il tasto «Annulla questo caricamento» li togli.",
+   "Lettura dell'estratto di Trade Republic più robusta: date scritte su più righe, colonne entrate/uscite, estratti al contrario. Ogni importo viene controllato con il saldo scritto nell'estratto.",
+   "Se una riga non torna, Soldi lo dice («Non sono sicuro di queste righe») e non la aggiunge, invece di mostrare cifre sbagliate. I movimenti già letti male dalla versione precedente nello stesso periodo vengono rimessi a posto.",
+   "Da fare tu: apri Soldi due volte per prendere la nuova versione, poi condividi di nuovo l'estratto conto da Trade Republic e guarda la schermata «Estratto letto». Se le cifre non ti tornano, premi «Annulla questo caricamento» e dimmelo (senza mandarmi il file)."
+  ]
+ },
+ {
+  "ver": "1.2.0",
+  "il": "2026-12-01",
+  "cosa": [
+   "Soldi compare nel menu «Condividi» del telefono: da Trade Republic condividi l'estratto conto (PDF) e scegli Soldi, che lo legge subito.",
+   "Funziona solo con l'app installata sul telefono («Aggiungi a schermata Home»). Il file resta sul telefono e viene tolto appena letto."
+  ]
+ },
+ {
+  "ver": "1.1.0",
+  "il": "2026-12-01",
+  "cosa": [
+   "Consigli di Claude sugli investimenti, solo se premi il pulsante e solo con totali arrotondati."
+  ]
+ },
+ {
+  "ver": "1.0.0",
+  "il": "2026-12-01",
+  "cosa": [
+   "Prima versione: spese, investimenti e obiettivi da Trade Republic."
+  ]
+ }
 ]

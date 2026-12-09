@@ -14,6 +14,13 @@ export const DA_INTESA = 'Trasferimento da Intesa'; // soldi propri che passano 
 export const TRASFERIMENTO = 'Trasferimento'; // soldi tuoi spostati (altri tuoi conti, PayPal): né spesa né entrata
 export const BONUS = 'Bonus investito';
 export const INIZIO_STIPENDIO = '2026-11-01'; // prima di questa data lo stipendio arrivava su Intesa
+// Decisione di Otto (9/12/2026): i DATI dell'app (spese, entrate, budget, medie, avvisi, grafici) partono dal 1/11/2026.
+// Quello che è prima resta sul telefono come banca dati («Archivio storico», sola lettura), mai contato nei totali.
+export const INIZIO_DATI = '2026-11-01';
+// (le prove vecchie, con dati del 2025, mettono OPZIONI.inizioDati = '0000-00-00' per provare il motore su tutto)
+export const inArchivio = m => m.data < OPZIONI.inizioDati;
+// Investimenti: contano tutti gli acquisti, anche prima del 1/11 (è la posizione reale), tenuti a parte dal conto spese.
+const GRUPPI_POSIZIONE = new Set(['investimento', 'regalo', 'bonus']);
 const RX_BONIFICO = /bonifico|trasferimento|transfer|überweisung|sepa|inbound|incoming/i;
 const RX_INTESA = /\bintesa\b|sanpaolo|san paolo/i;
 
@@ -214,7 +221,7 @@ export function schedaNegozio(movs, verso, k) {
 // Una domanda per nome (mai una per movimento). Le cifre minuscole viste una volta sola non valgono una domanda.
 // Dal 2026-12-09 (decisione di Otto) l'app NON chiede più nulla sui negozi: ciò che è incerto resta in «Da controllare».
 // L'interruttore serve solo alle prove e a un'eventuale domanda davvero importante in futuro (mai più di 1-2 a settimana).
-export const OPZIONI = { chiediNegozi: false };
+export const OPZIONI = { chiediNegozi: false, inizioDati: INIZIO_DATI };
 // Da quando parte l'analisi vera (abitudini, budget, avvisi, piano): prima l'app raccoglie e ordina soltanto.
 export const ANALISI_DAL = '2026-12-28';
 export const analisiAttiva = oggi => oggi >= ANALISI_DAL;
@@ -366,7 +373,9 @@ export function speseInsolite(movs, fineDati, giorni = 30, chiaviFisse = new Set
 }
 
 // ---------- investimenti ----------
-export function investimenti(movs) {
+// «corr» = cifre investite corrette a mano { chiave: { importo, il: 'AAAA-MM-GG' } }: la cifra scritta vale fino a quel giorno (compreso);
+// da lì in avanti si aggiungono solo le operazioni con data DOPO quel giorno, quindi niente doppioni se si ricarica lo stesso estratto.
+export function investimenti(movs, corr = {}) {
   const pos = new Map(), regaliMap = new Map();
   const interessiMese = new Map();
   let interessiTot = 0, dividendiTot = 0;
@@ -402,9 +411,18 @@ export function investimenti(movs) {
   // un solo acquisto minuscolo (meno di 1 euro), senza piano né vendite: quasi sempre un regalo o un bonus, non una scelta
   const veri = [];
   for (const p of posizioni) {
-    if (p.acquisti === 1 && !p.vendite && p.versato < 1 && !p.piano.length) regaliMap.set(p.chiave, { chiave: p.chiave, isin: p.isin, nome: p.nome, valore: p.versato, movs: p.movs, ultimo: p.ultimo, probabile: true });
+    if (p.acquisti === 1 && !p.vendite && p.versato < 1 && !p.piano.length && !corr[p.chiave]) regaliMap.set(p.chiave, { chiave: p.chiave, isin: p.isin, nome: p.nome, valore: p.versato, movs: p.movs, ultimo: p.ultimo, probabile: true });
     else veri.push(p);
   }
+  for (const p of veri) {
+    const c = corr[p.chiave];
+    if (!c || !(c.importo >= 0)) continue;
+    const dopo = p.movs.filter(m => m.data > c.il);
+    p.automatico = p.versato; // quello che avrebbe calcolato l'app da sola
+    p.versato = Math.round((c.importo - dopo.reduce((s, m) => s + m.importo, 0)) * 100) / 100;
+    p.corretto = { importo: c.importo, il: c.il, nuove: dopo.length };
+  }
+  veri.sort((a, b) => b.versato - a.versato);
   // versato cumulato per mese
   const perMese = new Map(), regaliChiavi = new Set([...regaliMap.values()].filter(g => g.probabile).map(g => g.chiave));
   for (const m of movs) if (m.gruppo === 'investimento' && !regaliChiavi.has(m.isin || nomeTitolo(m).toLowerCase())) perMese.set(mese(m.data), (perMese.get(mese(m.data)) || 0) - m.importo);
@@ -448,6 +466,29 @@ export function perMese(movs) {
   return [...mesi.values()].sort((a, b) => a.mese < b.mese ? -1 : 1);
 }
 
+// ---------- saldo iniziale ----------
+// Saldo del conto alle 00:00 del 1/11/2026, ricavato dall'estratto (reali = movimenti letti, in ordine):
+// 1) saldo dopo l'ultima operazione prima del 1/11; 2) se manca, saldo dell'ultima riga meno tutte le operazioni da novembre.
+// Ritorna { valore, come } oppure { valore: null, come } se non si può ricavare in modo sicuro.
+export function saldoIniziale(reali) {
+  const cent = n => Math.round(n * 100);
+  let iPrima = -1, iUltima = -1;
+  reali.forEach((m, i) => { if (m.saldo != null) { iUltima = i; if (m.data < OPZIONI.inizioDati) iPrima = i; } });
+  if (iPrima >= 0) {
+    const m = reali[iPrima];
+    return { valore: m.saldo, data: m.data, come: `saldo scritto nell'estratto dopo l'ultima operazione del ${dataBreve(m.data)} (prima del 1° novembre)` };
+  }
+  if (iUltima >= 0) {
+    const m = reali[iUltima];
+    const dopo = reali.slice(0, iUltima + 1).filter(x => x.data >= OPZIONI.inizioDati);
+    if (dopo.length) {
+      const valore = (cent(m.saldo) - dopo.reduce((s, x) => s + cent(x.importo), 0)) / 100;
+      return { valore, data: OPZIONI.inizioDati, come: `ricavato: saldo finale del ${dataBreve(m.data)} (${euro(m.saldo)}) meno tutte le operazioni da novembre (${dopo.length})` };
+    }
+  }
+  return { valore: null, come: reali.length ? 'il file non riporta il saldo: non si può ricavare, lo puoi scrivere tu in «Home»' : 'nessun estratto caricato' };
+}
+
 // ---------- analisi completa ----------
 export function analizza(stato, oggi = oggiISO()) {
   const movs = stato.movimenti;
@@ -458,17 +499,32 @@ export function analizza(stato, oggi = oggiISO()) {
   for (const m of movs) if (m.gruppo === 'entrata' && m.cat === 'Stipendio' && !m.catManuale) m.cat = 'Entrate varie';
   const stip = trovaStipendio(movs, stato);
   movs.sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : (a.ord || 0) - (b.ord || 0));
-  const reali = movs.filter(m => m.fonte !== 'manuale');
-  const fineDati = reali.length ? reali[reali.length - 1].data : null;
+  const tutti = movs; // tutto quello che c'è sul telefono (banca dati)
+  const archivio = tutti.filter(inArchivio);
+  const dati = tutti.filter(m => !inArchivio(m)); // da qui in poi «movs» = solo i dati dal 1/11/2026
+  const movsInv = tutti.filter(m => !inArchivio(m) || GRUPPI_POSIZIONE.has(m.gruppo)); // per gli investimenti contano anche gli acquisti prima del 1/11
+  const realiTutti = tutti.filter(m => m.fonte !== 'manuale');
+  const reali = dati.filter(m => m.fonte !== 'manuale');
+  const fineDati = realiTutti.length ? realiTutti[realiTutti.length - 1].data : null;
   const inizioDati = reali.length ? reali[0].data : null;
-  const fisse = trovaFisse(reali, fineDati);
-  const mesi = perMese(movs);
-  const inv = investimenti(movs);
+  // spese fisse: si individuano su tutto l'archivio (serve la storia per capire cosa si ripete); si mostrano solo quelle ancora attive
+  const fisse = trovaFisse(realiTutti, fineDati);
+  const mesi = perMese(dati);
+  const inv = investimenti(movsInv, stato.investCorretto || {});
+
+  // saldo iniziale: il saldo del conto alle 00:00 del 1/11/2026
+  let si = saldoIniziale(realiTutti);
+  // il file (es. CSV) non ha saldi: il metodo più affidabile che resta è il saldo scritto da Otto, meno le operazioni da novembre fino a quella data
+  const smi = stato.saldoManuale;
+  if (si.valore == null && smi && smi.valore != null && smi.data) {
+    const dopo = realiTutti.filter(x => x.data >= OPZIONI.inizioDati && x.data <= smi.data);
+    si = { valore: Math.round((smi.valore * 100) - dopo.reduce((t, x) => t + Math.round(x.importo * 100), 0)) / 100, data: OPZIONI.inizioDati, come: `ricavato dal saldo che hai scritto tu il ${dataBreve(smi.data)} (${euro(smi.valore)}) meno le operazioni da novembre (${dopo.length})` };
+  }
 
   // saldo
   let saldoEstratto = null, dataSaldo = null;
-  for (let i = reali.length - 1; i >= 0; i--) if (reali[i].saldo != null) { saldoEstratto = reali[i].saldo; dataSaldo = reali[i].data; break; }
-  const manuali = movs.filter(m => m.fonte === 'manuale');
+  for (let i = realiTutti.length - 1; i >= 0; i--) if (realiTutti[i].saldo != null) { saldoEstratto = realiTutti[i].saldo; dataSaldo = realiTutti[i].data; break; }
+  const manuali = dati.filter(m => m.fonte === 'manuale');
   let saldo = null, saldoNota = '';
   const sm = stato.saldoManuale;
   if (sm && (!dataSaldo || sm.data >= dataSaldo)) {
@@ -486,7 +542,7 @@ export function analizza(stato, oggi = oggiISO()) {
 
   // medie (ultimi 6 mesi completi con dati)
   const meseOggi = mese(oggi);
-  const mesiCompleti = mesi.filter(r => r.mese < meseOggi && (!inizioDati || r.mese > mese(inizioDati)) && (!fineDati || r.mese < mese(fineDati) || fineDati >= piuGiorni(piuMesi(r.mese + '-01', 1, 1), -3))).slice(-6);
+  const mesiCompleti = mesi.filter(r => r.mese < meseOggi && (!inizioDati || r.mese >= mese(OPZIONI.inizioDati)) && (!fineDati || r.mese < mese(fineDati) || fineDati >= piuGiorni(piuMesi(r.mese + '-01', 1, 1), -3))).slice(-6);
   const fisseMese = somma(fisse.map(f => f.importo / f.mesiPasso));
   const speseMedie = mesiCompleti.length ? somma(mesiCompleti.map(r => r.spese)) / mesiCompleti.length : 0;
   // le entrate si contano solo da novembre 2026: prima lo stipendio non passava da qui
@@ -500,7 +556,7 @@ export function analizza(stato, oggi = oggiISO()) {
   const imp = stato.impostazioni || {};
   const risparmioSuggerito = stip ? arrot(stip.importo * 0.2, 10) : arrot(Math.max(0, investMedio), 10);
   const risparmioMese = imp.risparmioMese != null && imp.risparmioMese !== '' ? Number(imp.risparmioMese) : risparmioSuggerito;
-  const messoDaParte = somma(movs.filter(m => m.gruppo === 'investimento' && m.data >= inizioCiclo && m.data <= oggi).map(m => -m.importo));
+  const messoDaParte = somma(dati.filter(m => m.gruppo === 'investimento' && m.data >= inizioCiclo && m.data <= oggi).map(m => -m.importo));
   const risparmioMancante = Math.max(0, risparmioMese - messoDaParte);
 
   // soldi per oggi
@@ -509,12 +565,12 @@ export function analizza(stato, oggi = oggiISO()) {
   const fisseDaPagare = somma(scadenze.map(s => s.importo));
   let perGiorno = null, liberi = null;
   if (saldo != null) { liberi = saldo - fisseDaPagare - risparmioMancante; perGiorno = Math.max(0, liberi) / giorniRimasti; }
-  const spesoOggi = -somma(movs.filter(m => m.data === oggi && m.gruppo === 'spesa').map(m => m.importo));
-  const spesoCiclo = -somma(movs.filter(m => m.data >= inizioCiclo && m.data <= oggi && m.gruppo === 'spesa').map(m => m.importo));
+  const spesoOggi = -somma(dati.filter(m => m.data === oggi && m.gruppo === 'spesa').map(m => m.importo));
+  const spesoCiclo = -somma(dati.filter(m => m.data >= inizioCiclo && m.data <= oggi && m.gruppo === 'spesa').map(m => m.importo));
 
-  return { movs, stip, fisse, mesi, inv, saldo, saldoNota, saldoEstratto, dataSaldo, fineDati, inizioDati, inizioCiclo, fineCiclo, giorniRimasti, lungCiclo,
+  return { movs: dati, tutti, archivio, movsInv, saldoIniz: si, stip, fisse, mesi, inv, saldo, saldoNota, saldoEstratto, dataSaldo, fineDati, inizioDati, inizioCiclo, fineCiclo, giorniRimasti, lungCiclo,
     fisseMese, speseMedie, entrateMedie, investMedio, variabiliMedie, risparmioMese, risparmioSuggerito, messoDaParte, risparmioMancante,
-    scadenze, fisseDaPagare, perGiorno, liberi, spesoOggi, spesoCiclo, mesiCompleti, entrateNote, domande: domande(reali), oggi };
+    scadenze, fisseDaPagare, perGiorno, liberi, spesoOggi, spesoCiclo, mesiCompleti, entrateNote, domande: domande(reali), oggi, inizioArchivio: archivio.length ? archivio[0].data : null };
 }
 
 // ---------- avvisi di oggi ----------

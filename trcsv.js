@@ -66,6 +66,12 @@ export function leggiTradeRepublic(righe) {
     if (celle.length !== intest.length) { scarta('riga rovinata: il numero di colonne è sbagliato'); continue; }
     const parti = [numero(r.amount), numero(r.fee), numero(r.tax)];
     if (parti.includes(null)) { scarta('non riesco a leggere importo, commissione o tassa («' + [r.amount, r.fee, r.tax][parti.indexOf(null)].slice(0, 20) + '»)'); continue; }
+    // acquisti e vendite: il segno lo decide il tipo (BUY = soldi che escono, SELL = soldi che entrano) e, se l'importo manca, vale quote x prezzo
+    if (tipoTR === 'BUY' || tipoTR === 'SELL') {
+      let base = Math.abs(parti[0]);
+      if (!base) { const q = Math.abs(numero(r.shares) || 0), z = Math.abs(numero(r.price) || 0); if (q && z) base = Math.round(q * z * 100) / 100; }
+      parti[0] = tipoTR === 'BUY' ? -base : base;
+    }
     const importo = (cent(parti[0]) + cent(parti[1]) + cent(parti[2])) / 100;
     if (/MIGRATION/.test(tipoTR) || /MIGRATION/i.test(r.category)) {
       if (!importo) { tecniche++; continue; }

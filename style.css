@@ -390,3 +390,13 @@ td small{display:block;color:var(--mu);font-size:.75em}
 .valore-titolo{font-size:1.25rem;font-weight:700;white-space:nowrap}
 .esito-titolo{font-size:1.1rem;font-weight:600;margin:4px 0}
 .prezzo{font-size:1.15rem;font-weight:700;white-space:nowrap}
+
+/* v1.18: fisse e abbonamenti */
+.casella.larga{grid-column:1/-1;min-height:0}
+.casella b small{font-size:.55em;font-weight:400;opacity:.75}
+ul.fisse li.fissa{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:start}
+ul.fisse .imp{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+ul.fisse li small{display:block}
+.segno{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.85em;border:1px solid rgba(127,127,127,.45)}
+.segno.su{border-color:#e0a030;color:#e0a030}
+.segno.fermo{opacity:.85}

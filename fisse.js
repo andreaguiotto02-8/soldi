@@ -82,7 +82,7 @@ export function trovaRicorrenti(movs, fineDati) {
 // Calcola tutto quello che serve alla schermata e agli avvisi.
 export function riepilogo(A, stato, oggi) {
   const nascoste = new Set(Object.keys(stato.fisseNascoste || {}));
-  const tutte = trovaRicorrenti(A.movs, A.fineDati).map(f => ({ ...f, nascosta: nascoste.has(f.id) }));
+  const tutte = trovaRicorrenti(A.tutti, A.fineDati).map(f => ({ ...f, nascosta: nascoste.has(f.id) }));
   // il prossimo addebito stimato non può essere nel passato: se i dati sono vecchi si va avanti nella serie
   for (const f of tutte) if (f.prossimo && f.prossimo < oggi) f.prossimo = prossimoDopo(f, oggi);
   const attive = tutte.filter(f => !f.nascosta);

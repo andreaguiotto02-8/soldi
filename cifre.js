@@ -7,7 +7,7 @@ import { chiaveEsercente, mese, piuMesi, euro } from './motore.js';
 const cent = n => Math.round(n * 100);
 const mediana = v => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return !s.length ? 0 : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const letto = m => m.fonte === 'pdf' || m.fonte === 'csv';
-const TITOLI = new Set(['acquisto', 'vendita']);
+const TITOLI = new Set(['acquisto', 'vendita', 'regalo']);
 // virgola o punto spostati: la cifra è 10, 100, 1000… volte più grande o più piccola
 const spostata = (a, b) => [10, 100, 1000, 10000, 100000].some(f => Math.abs(Math.abs(a) - Math.abs(b) * f) <= f / 100 + 0.001 || Math.abs(Math.abs(b) - Math.abs(a) * f) <= f / 100 + 0.001);
 

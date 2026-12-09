@@ -18,7 +18,14 @@ function correggi(m, nuovo, perche, fatte) {
 }
 
 // Cambia i movimenti passati (solo le correzioni evidenti) e restituisce { corrette, domande, mesiMancanti }.
-export function controllaTutto(movimenti) {
+// «dal»: i movimenti prima di questa data sono la banca dati (archivio storico): non si toccano e non generano domande.
+export function controllaTutto(movimenti, dal = '0000-00-00') {
+  const arch = movimenti.filter(m => m.data < dal).map(m => [m, ['importo', 'originale', 'corretta'].map(k => [k, k in m, m[k]])]);
+  const r = controllaTuttoNucleo(movimenti);
+  for (const [m, salvati] of arch) for (const [k, c, v] of salvati) { if (c) m[k] = v; else delete m[k]; }
+  return { corrette: r.corrette.filter(m => m.data >= dal), domande: r.domande.filter(d => d.m.data >= dal), mesiMancanti: r.mesiMancanti.filter(k => k >= dal.slice(0, 7)) };
+}
+function controllaTuttoNucleo(movimenti) {
   const corrette = [], dubbi = new Map();
   const chiedi = (m, motivo, proposta) => { if (!m.cifraOk && !dubbi.has(m)) dubbi.set(m, { id: m.id, m, motivo, proposta: proposta ?? null }); };
 

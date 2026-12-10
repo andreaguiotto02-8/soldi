@@ -110,7 +110,7 @@ export function pagina(ctx) {
   const l = LEZIONI.find(x => x.id === aperta);
   if (l) return fissa + lezione(l, ctx, piano);
   if (piano) return paginaPiano(ctx, scenari);
-  const invito = scheda('Piano di accumulo', `<p class="piccolo">Quattro passi per capire come si costruisce: il tuo piano di ora, gli esempi, quanto ti resta e le domande da farti.</p><button class="btn pri" data-az="pac-apri">Apri</button>`, 'evidenza');
+  const invito = scheda('Piano di accumulo', `<p class="piccolo">Quattro passi per capire come si costruisce: il tuo piano di ora, gli esempi, quanto ti resta e le domande da farti.</p><button class="btn" data-az="pac-apri">Apri il piano</button>`, 'evidenza');
   const lette = LEZIONI.filter(x => d.lette[x.id]).length;
   const elenco = scheda('Lezioni', `<p class="piccolo">2-3 minuti l'una. Lette ${lette} di ${LEZIONI.length}.</p><ul class="lezioni">${LEZIONI.map((x, i) => `<li><button data-az="lezione" data-id="${x.id}"><span>${i + 1}. ${x.titolo}</span><i>${d.lette[x.id] ? '✓' : '›'}</i></button></li>`).join('')}</ul>`);
   const s = d.sim || { mensile: Math.round(portafoglio(ctx.A, stato).aperte.reduce((a, p) => a + p.pianoMese, 0)) || 100, anni: 10, z: 4 };

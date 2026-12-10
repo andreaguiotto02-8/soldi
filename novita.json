@@ -1,5 +1,16 @@
 [
  {
+  "ver": "1.22.0",
+  "il": "2026-12-10",
+  "cosa": [
+   "Ogni blocco della Home ora è un tasto (c'è la freccia › a destra): toccalo e si apre il dettaglio, con «Indietro» in alto.",
+   "«Quanto posso spendere» mostra le entrate del mese, le spese fisse e il budget (o le spese) per voce.",
+   "«Spese fisse» è divisa in Abbonamenti, Spese fisse (affitto, bollette, rate) e Altro che si ripete, con importo, cadenza e prossimo addebito. Tocca una voce per vedere tutti i pagamenti fatti.",
+   "Liberty Media Formula One è stato tolto: non l'hai mai comprato. Non conta più in Investimenti, Regalo/bonus, totali, avvisi e prezzi, nemmeno se compare in estratti nuovi.",
+   "Nuovo in Altro: «Titoli nascosti», da dove puoi rimettere un titolo. Puoi anche nasconderne uno tu: Investimenti → il titolo → Dettagli → «Non l'ho mai comprato»."
+  ]
+ },
+ {
   "ver": "1.21.0",
   "il": "2026-12-10",
   "cosa": [

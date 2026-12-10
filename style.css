@@ -518,3 +518,23 @@ pre.domanda{overflow-wrap:anywhere}
 .scelte{gap:8px}
 main small{font-size:max(13px,.82em)}
 pre.domanda{font-size:max(13px,.85em)}
+
+/* =====================================================================
+   v1.22.0 (10/12/2026) - blocchi della Home cliccabili, dettagli con «Indietro»
+   ===================================================================== */
+.freccia{font-style:normal;color:var(--mu);font-size:24px;line-height:1}
+a.cima.tocca{display:block;position:relative;min-height:48px;padding:12px 40px 10px 14px;margin:0 0 4px;border-radius:16px;border:1px solid var(--line);background:var(--pan);color:var(--tx);text-decoration:none}
+a.cima.tocca>.freccia,.tessera>.freccia,.blocco-tocca>.freccia{position:absolute;right:12px;top:50%;transform:translateY(-50%)}
+a.cima.tocca:active,.blocco-tocca:active,.apri-fissa:active{filter:brightness(1.35)}
+.tessera{position:relative;padding-right:34px}
+.blocco-tocca{display:flex;flex-direction:column;gap:2px;position:relative;min-height:64px;padding:12px 40px 12px 14px;margin:0 0 12px;border-radius:16px;border:1px solid var(--line);background:var(--pan);color:var(--tx);text-decoration:none}
+.blocco-tocca .et{color:var(--mu);font-size:14px;font-weight:600}
+.blocco-tocca b{font-size:17px}
+.blocco-tocca small{color:var(--mu);font-size:14px;overflow-wrap:anywhere}
+ul.fisse li.fissa{grid-template-columns:1fr auto}
+ul.fisse li.fissa .apri-fissa{grid-column:1/-1;display:grid;grid-template-columns:1fr auto auto;gap:2px 10px;align-items:center;min-height:48px;color:inherit;text-decoration:none}
+ul.fisse li.fissa .mini{grid-column:1/-1}
+.nome-fissa{margin:2px 0;font-size:20px}
+ul.budget-mini{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+ul.fisse li.fissa .apri-fissa>div{min-width:0;overflow-wrap:anywhere}
+ul.fisse li.fissa{min-width:0}

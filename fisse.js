@@ -31,6 +31,17 @@ const INTERMEDIARI = new Set(['paypal', 'revolut', 'sumup', 'zettle', 'stripe', 
 const ALIAS = { amzn: 'amazon', amzon: 'amazon', mktp: 'amazon' };
 const ABBONAMENTO = /netflix|spotify|disney|dazn|prime ?video|amazon ?prime|youtube|apple\.com\/bill|icloud|google ?(one|storage)|chatgpt|openai|anthropic|claude\.ai|adobe|microsoft|office ?365|dropbox|audible|nordvpn|expressvpn|paramount|now ?tv|\bsky\b|vodafone|windtre|iliad|fastweb|palestra|assicuraz|insurance|canone|affitto|condomin|enel|plenitude|edison|a2a|abbonament|subscription/i;
 
+// Che tipo di voce è (per dividerle in Home → Spese fisse): abbonamento, spesa fissa di casa/bollette/rate, altro che si ripete.
+const CASA_RATE = /affitto|condomin|enel|plenitude|edison|a2a|hera|iren|acea|sorgenia|eni ?gas|bollett|acqua|\btari\b|\brata\b|rate\b|finanziam|mutuo|prestito|leasing|compass|findomestic|agos|cofidis|younited|assicuraz|insurance|polizza|vodafone|windtre|\btim\b|iliad|fastweb|ho\. ?mobile|kena|very ?mobile|telefon/i;
+const ABBON = /netflix|spotify|disney|dazn|prime ?video|amazon ?prime|youtube|apple\.com|icloud|google ?(one|storage|play)|chatgpt|openai|anthropic|claude|adobe|microsoft|office ?365|xbox|playstation|nintendo|dropbox|audible|kindle|nordvpn|expressvpn|paramount|now ?tv|\bsky\b|timvision|crunchyroll|twitch|patreon|onlyfans|duolingo|palestra|gym|fitness|abbonament|subscription|membership/i;
+export function tipoFissa(m) {
+  const t = String(m.descr || '');
+  if (m.cat === 'Casa e bollette' || CASA_RATE.test(t)) return 'casa';
+  if (m.cat === 'Abbonamenti e app' || ABBON.test(t)) return 'abbonamento';
+  return 'altro';
+}
+export const TIPI_FISSA = [['abbonamento', 'Abbonamenti'], ['casa', 'Spese fisse (affitto, bollette, rate)'], ['altro', 'Altro che si ripete']];
+
 // Chiave «larga» del negozio: la prima parola vera, senza accenti, codici, numeri, domini, PayPal/Revolut davanti.
 export function chiaveFissa(descr) {
   const s = String(descr || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -105,7 +116,7 @@ function valuta(giorni, id, fineDati) {
   // fermo: nessun addebito da molto più del solito
   const sosta = fineDati ? M.giorniTra(ult.data, fineDati) : 0;
   const fermo = !!fineDati && sosta > Math.max(med * 1.6, med + 30);
-  const base = { id, chiave: id, nome: M.nomeBello(ult.m.descr), cat: ult.m.cat, importo, cadenza: cad.id, freq: cad.nome, perAnno: cad.anno, giorni: cad.giorni || 0, mesi: cad.mesi || 0, giorno, ultimo: ult.data, dal: giorni[0].data, volte: giorni.length, certa, fermo, sosta, aumento, prima, dataCambio, nelMese: importo * cad.anno / 12, giorniUsati: giorni.map(g => g.data) };
+  const base = { id, chiave: id, nome: M.nomeBello(ult.m.descr), cat: ult.m.cat, tipo: tipoFissa(ult.m), pagamenti: giorni.map(g => ({ data: g.data, importo: g.importo })), importo, cadenza: cad.id, freq: cad.nome, perAnno: cad.anno, giorni: cad.giorni || 0, mesi: cad.mesi || 0, giorno, ultimo: ult.data, dal: giorni[0].data, volte: giorni.length, certa, fermo, sosta, aumento, prima, dataCambio, nelMese: importo * cad.anno / 12, giorniUsati: giorni.map(g => g.data) };
   base.prossimo = fermo ? null : prossimoDopo(base, ult.data);
   return base;
 }

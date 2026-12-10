@@ -372,6 +372,37 @@ export function speseInsolite(movs, fineDati, giorni = 30, chiaviFisse = new Set
   return out.sort((a, b) => a.m.importo - b.m.importo).slice(0, 5);
 }
 
+// ---------- titoli nascosti ----------
+// Titoli che Otto non ha mai comprato: spariscono da Investimenti, Regalo/bonus, totali, avvisi e prezzi, anche nelle righe di estratti futuri.
+// Regole fisse (per nome, valgono finché non le ripristina in Altro → Titoli nascosti) + titoli nascosti da lui (stato.titoliNascosti).
+export const NASCOSTI_BASE = [
+  { id: 'base:liberty-f1', nome: 'Liberty Media Formula One', rx: /liberty\s*(media)?.{0,40}(formula|\bf1\b)|formula\s*(one|1)\s*(group|grp)?\b|\bfwon[ak]?\b/i }
+];
+const chiaveTitoloDi = m => (m.isin || nomeTitolo(m).toLowerCase());
+const testoTitolo = m => [m.descr, m.isin, m.tipo, m.nome].filter(Boolean).join(' ');
+// Ritorna una funzione m => true se il movimento (o la riga non capita) riguarda un titolo nascosto.
+export function regolaNascosti(stato, movs = []) {
+  const mostrati = new Set(stato.titoliMostrati || []);
+  const basi = NASCOSTI_BASE.filter(b => !mostrati.has(b.id));
+  const mie = stato.titoliNascosti || {};
+  const nomiMiei = Object.values(mie).map(x => String(x.nome || '').toLowerCase()).filter(n => n.length >= 3);
+  const perTesto = m => basi.some(b => b.rx.test(testoTitolo(m)));
+  // un ISIN visto anche una sola volta col nome giusto nasconde tutte le righe con quell'ISIN (anche quelle senza nome)
+  const isin = new Set(Object.keys(mie).filter(k => RX_ISIN.test(k)));
+  for (const m of movs) if (m.isin && perTesto(m)) isin.add(m.isin);
+  return m => {
+    if (!m) return false;
+    if (m.isin && isin.has(m.isin)) return true;
+    if (perTesto(m)) return true;
+    if (!nomiMiei.length && !Object.keys(mie).length) return false;
+    const k = m.isin || (m.descr ? nomeTitolo(m).toLowerCase() : '');
+    if (k && mie[k]) return true;
+    const n = (m.descr ? nomeTitolo(m) : m.nome || '').toLowerCase();
+    return !!n && nomiMiei.includes(n);
+  };
+}
+export const chiaveTitolo = chiaveTitoloDi;
+
 // ---------- investimenti ----------
 // «corr» = cifre investite corrette a mano { chiave: { importo, il: 'AAAA-MM-GG' } }: la cifra scritta vale fino a quel giorno (compreso);
 // da lì in avanti si aggiungono solo le operazioni con data DOPO quel giorno, quindi niente doppioni se si ricarica lo stesso estratto.
@@ -459,7 +490,7 @@ export function perMese(movs) {
     const r = mesi.get(k);
     if (m.gruppo === 'spesa') { r.spese += -m.importo; r.cat[m.cat] = (r.cat[m.cat] || 0) - m.importo; }
     else if (m.gruppo === 'entrata') { r.entrate += m.importo; if (m.cat === 'Stipendio') r.stipendio += m.importo; }
-    else if (m.gruppo === 'investimento') r.investito += -m.importo;
+    else if (m.gruppo === 'investimento') { if (!m.nascosto) r.investito += -m.importo; }
     else if (m.cat === DA_INTESA) r.daIntesa += m.importo;
     else if (m.gruppo === 'prelievo') r.prelievi += -m.importo;
   }
@@ -502,7 +533,10 @@ export function analizza(stato, oggi = oggiISO()) {
   const tutti = movs; // tutto quello che c'è sul telefono (banca dati)
   const archivio = tutti.filter(inArchivio);
   const dati = tutti.filter(m => !inArchivio(m)); // da qui in poi «movs» = solo i dati dal 1/11/2026
-  const movsInv = tutti.filter(m => !inArchivio(m) || GRUPPI_POSIZIONE.has(m.gruppo)); // per gli investimenti contano anche gli acquisti prima del 1/11
+  // titoli nascosti (es. Liberty Media, mai comprato da Otto): fuori da investimenti, regali, totali e prezzi; restano solo nel saldo del conto
+  const nasc = regolaNascosti(stato, tutti.filter(m => GRUPPI_POSIZIONE.has(m.gruppo)));
+  for (const m of tutti) { if (GRUPPI_POSIZIONE.has(m.gruppo) && m.gruppo !== 'bonus' && nasc(m)) m.nascosto = true; else delete m.nascosto; }
+  const movsInv = tutti.filter(m => !m.nascosto && (!inArchivio(m) || GRUPPI_POSIZIONE.has(m.gruppo))); // per gli investimenti contano anche gli acquisti prima del 1/11
   const realiTutti = tutti.filter(m => m.fonte !== 'manuale');
   const reali = dati.filter(m => m.fonte !== 'manuale');
   const fineDati = realiTutti.length ? realiTutti[realiTutti.length - 1].data : null;
@@ -556,7 +590,7 @@ export function analizza(stato, oggi = oggiISO()) {
   const imp = stato.impostazioni || {};
   const risparmioSuggerito = stip ? arrot(stip.importo * 0.2, 10) : arrot(Math.max(0, investMedio), 10);
   const risparmioMese = imp.risparmioMese != null && imp.risparmioMese !== '' ? Number(imp.risparmioMese) : risparmioSuggerito;
-  const messoDaParte = somma(dati.filter(m => m.gruppo === 'investimento' && m.data >= inizioCiclo && m.data <= oggi).map(m => -m.importo));
+  const messoDaParte = somma(dati.filter(m => m.gruppo === 'investimento' && !m.nascosto && m.data >= inizioCiclo && m.data <= oggi).map(m => -m.importo));
   const risparmioMancante = Math.max(0, risparmioMese - messoDaParte);
 
   // soldi per oggi
@@ -568,7 +602,7 @@ export function analizza(stato, oggi = oggiISO()) {
   const spesoOggi = -somma(dati.filter(m => m.data === oggi && m.gruppo === 'spesa').map(m => m.importo));
   const spesoCiclo = -somma(dati.filter(m => m.data >= inizioCiclo && m.data <= oggi && m.gruppo === 'spesa').map(m => m.importo));
 
-  return { movs: dati, tutti, archivio, movsInv, saldoIniz: si, stip, fisse, mesi, inv, saldo, saldoNota, saldoEstratto, dataSaldo, fineDati, inizioDati, inizioCiclo, fineCiclo, giorniRimasti, lungCiclo,
+  return { movs: dati, tutti, archivio, movsInv, nasc, saldoIniz: si, stip, fisse, mesi, inv, saldo, saldoNota, saldoEstratto, dataSaldo, fineDati, inizioDati, inizioCiclo, fineCiclo, giorniRimasti, lungCiclo,
     fisseMese, speseMedie, entrateMedie, investMedio, variabiliMedie, risparmioMese, risparmioSuggerito, messoDaParte, risparmioMancante,
     scadenze, fisseDaPagare, perGiorno, liberi, spesoOggi, spesoCiclo, mesiCompleti, entrateNote, domande: domande(reali), oggi, inizioArchivio: archivio.length ? archivio[0].data : null };
 }

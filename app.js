@@ -19,7 +19,7 @@ import * as TI from './titoli.js';
 import { controllaTutto, periodiPerFonte } from './cifre.js';
 import * as FI from './fisse.js';
 
-export const VERSIONE = '1.20.0';
+export const VERSIONE = '1.21.0';
 // solo per le prove: riaccende le vecchie domande sui negozi (nell'app vera sono spente)
 if (new URLSearchParams(location.search).has('chiedi')) M.OPZIONI.chiediNegozi = true;
 // solo per le prove: spegne il taglio del 1/11/2026 (le prove usano estratti finti del 2025)
@@ -61,9 +61,33 @@ let meseScelto = null, filtroCat = '', ultimaCat = ''; // ultimaCat: la categori
 
 // ---------- interfaccia ----------
 const main = () => document.getElementById('principale');
-function avviso(testo) {
-  const t = document.getElementById('toast'); t.textContent = testo; t.hidden = false;
-  clearTimeout(avviso.t); avviso.t = setTimeout(() => t.hidden = true, 4500);
+// Conferma di una riga in basso. Se c'è «prima» (i dati di prima del salvataggio) compare «Annulla» per 5 secondi.
+let primaAnnulla = null, testoAvviso = null;
+function avviso(testo, prima = null) {
+  testoAvviso = testo;
+  const t = document.getElementById('toast'), a = document.getElementById('toast-annulla');
+  document.getElementById('toast-t').textContent = testo; t.hidden = false;
+  primaAnnulla = prima; a.hidden = !prima;
+  clearTimeout(avviso.t); avviso.t = setTimeout(() => { t.hidden = true; primaAnnulla = null; }, prima ? 5000 : 4500);
+}
+function annullaUltimo() {
+  if (!primaAnnulla) return;
+  try { stato = Object.assign(vuoto(), JSON.parse(primaAnnulla)); } catch { return; }
+  primaAnnulla = null; ultimaRisposta = null; salva(); disegna();
+  try { Uso.tasto('annulla'); } catch {}
+  avviso('Annullato: è tornato tutto come prima.');
+}
+// Esegue un'azione e, se ha cambiato i dati, mostra la conferma con «Annulla».
+function conAnnulla(fn) {
+  let prima = null;
+  try { prima = JSON.stringify(stato); } catch {}
+  testoAvviso = null; senzaConferma = false;
+  const r = fn();
+  let dopo = null;
+  try { dopo = JSON.stringify(stato); } catch {}
+  // (se è aperta la schermata sopra tutto, per esempio «Estratto letto», ha già il suo «Annulla»)
+  if (prima && dopo !== prima && !senzaConferma && document.getElementById('conferma').hidden) avviso(testoAvviso || 'Salvato.', prima);
+  return r;
 }
 function vista() { return (location.hash || '#oggi').slice(1).split('?')[0]; }
 
@@ -75,56 +99,70 @@ function avvisoVecchi(v) {
   return scheda('Da rileggere', `<p class="esito-dubbio">Ci sono <b>${n}</b> movimenti letti da una versione vecchia di Soldi: alcune cifre potrebbero essere sbagliate. Per sicurezza ${dove}, poi condividi di nuovo l'estratto conto da Trade Republic.</p>`);
 }
 
-// Un solo elenco di voci: barra in alto sul PC, barra in basso con icone sul telefono (DESIGN.md §11.1).
+// MODELLO COMUNE (DESIGN.md §16): barra in basso con 4 voci, sempre uguale: Home · Spese · Investimenti · Altro.
 const SEZIONI = [
-  { id: 'oggi', nome: 'Home', icona: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>' },
+  { id: 'oggi', nome: 'Home', icona: '<path d="M3 11l9-8 9 8v10H3z"/>' },
+  { id: 'spese', nome: 'Spese', icona: '<path d="M4 6h16M4 12h16M4 18h10"/>' },
   { id: 'investimenti', nome: 'Investimenti', icona: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>' },
-  { id: 'fisse', nome: 'Fisse', icona: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>' },
-  { id: 'altro', nome: 'Altro', icona: '<path d="M4 7h16M4 12h16M4 17h16"/>' }
+  { id: 'altro', nome: 'Altro', icona: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>' }
 ];
-// le altre pagine si aprono da «Altro»
-const NEL_MENU = ['spese', 'budget', 'impara', 'domande', 'obiettivi', 'archivio', 'dati'];
+// «Fisse» è una scheda dentro Spese: la voce Spese resta accesa
+const SOTTO = { fisse: 'spese' };
+// pagine secondarie: freccia «Indietro» in alto a sinistra, che porta qui
+const GENITORE = { budget: 'altro', impara: 'altro', domande: 'altro', obiettivi: 'altro', archivio: 'altro', dati: 'altro', impostazioni: 'altro', novita: 'altro', cifre: 'oggi' };
+const TITOLI = { oggi: 'Home', spese: 'Spese', fisse: 'Spese', investimenti: 'Investimenti', altro: 'Altro', budget: 'Budget', impara: 'Impara', domande: 'Domande', obiettivi: 'Obiettivi', archivio: 'Archivio', dati: 'Dati', impostazioni: 'Impostazioni', novita: 'Novità', cifre: 'Da controllare' };
 function disegnaMenu(v) {
   const n = A.domande.length;
-  const num = s => s.id === 'altro' && n ? `<i class="num" aria-label="${n} da rispondere">${n > 99 ? '99+' : n}</i>` : '';
   try { if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch {}
-  document.getElementById('menu-pc').innerHTML = SEZIONI.map(s => `<button data-vai="${s.id}"${s.id === v ? ' class="act" aria-current="page"' : ''}>${s.nome}${num(s)}</button>`).join('');
-  document.getElementById('menu-tel').innerHTML = SEZIONI.map(s => `<button class="tab" data-vai="${s.id}"${s.id === v ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${s.icona}</svg>${s.nome}${num(s)}</button>`).join('');
+  const acceso = SOTTO[v] || GENITORE[v] || v;
+  // su «Altro» solo un pallino (novità o domande): il numero sta sulla riga giusta dentro Altro
+  const pallino = s => s.id === 'altro' && (n || novitaNuova()) ? '<i class="pallino" aria-label="C\'è qualcosa di nuovo in Altro"></i>' : '';
+  document.getElementById('menu-tel').innerHTML = SEZIONI.map(s => `<button class="tab" data-vai="${s.id}"${s.id === acceso ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${s.icona}</svg>${s.nome}${pallino(s)}</button>`).join('');
 }
 
+let ultimaVista = '';
 export function disegna() {
-  const v = NEL_MENU.includes(vista()) || SEZIONI.some(s => s.id === vista()) ? vista() : 'oggi';
+  const pagine = { fisse: pFisse, budget: pBudget, impara: pImpara, oggi: pOggi, spese: pSpese, domande: pDomande, investimenti: pInvestimenti, obiettivi: pObiettivi, archivio: pArchivio, dati: pDati, altro: pAltro, impostazioni: pImpostazioni, novita: pNovita, cifre: pCifre };
+  const v = pagine[vista()] ? vista() : 'oggi';
+  if (v === 'novita') { try { localStorage.setItem(CHIAVE_NOVITA, VERSIONE); } catch {} }
   controllaDati();
   A = M.analizza(stato);
-  disegnaMenu(NEL_MENU.includes(v) ? 'altro' : v);
+  disegnaMenu(v);
+  document.getElementById('titolo').textContent = TITOLI[v];
+  document.getElementById('indietro').hidden = !GENITORE[v];
   document.getElementById('banner-finti').hidden = !stato.demo;
-  const pagine = { fisse: pFisse, budget: pBudget, impara: pImpara, oggi: pOggi, spese: pSpese, domande: pDomande, investimenti: pInvestimenti, obiettivi: pObiettivi, archivio: pArchivio, dati: pDati, altro: pAltro };
-  main().innerHTML = (v === 'dati' ? avvisoVecchi(v) : '') + (NEL_MENU.includes(v) ? '<a class="indietro" href="#altro">‹ Altro</a>' : '') + pagine[v]();
+  main().innerHTML = (v === 'dati' ? avvisoVecchi(v) : '') + pagine[v]();
   attivaGrafici(main());
-  if (v === 'dati') mostraNovita();
+  if (v === 'novita') mostraNovita();
+  if (v !== ultimaVista) { ultimaVista = v; try { Uso.schermata(v); } catch {} }
 }
+document.getElementById('indietro').addEventListener('click', () => { const g = GENITORE[vista()]; location.hash = '#' + (g || 'oggi'); });
 
 const scheda = (titolo, corpo, classe = '') => `<section class="scheda ${classe}">${titolo ? `<h2>${titolo}</h2>` : ''}${corpo}</section>`;
 const riga = (sx, dx, classe = '') => `<div class="riga ${classe}"><span>${sx}</span><b>${dx}</b></div>`;
 const etichette = { attenzione: 'Attenzione', info: 'Info', buono: 'Bene' };
 
-function benvenuto() {
-  return scheda('Benvenuto', `
-    <p>Leggo il tuo <b>estratto conto di Trade Republic</b> e ti dico quanto puoi spendere oggi, dove vanno i soldi e quali sono le spese strane.</p>
-    <p class="privacy">I dati restano solo su questo telefono.</p>
-    <label class="btn pri grande">Carica il file (meglio il CSV)<input type="file" accept=".pdf,.csv,.txt,application/pdf,text/csv" multiple data-carica hidden></label>
-    <button class="btn" data-az="finti">Prova con dati finti</button>
-    ${comeScaricare()}`);
+// Il tasto «Carica estratto» (sceglie il file dal telefono). È il bottone pieno arancione dell'app.
+const ACCETTA = '.pdf,.csv,.txt,application/pdf,text/csv';
+const bottoneCarica = (testo = 'Carica estratto', classe = 'btn pri grande') => `<label class="${classe}">${testo}<input type="file" accept="${ACCETTA}" multiple data-carica hidden></label>`;
+// Stato vuoto (R14): perché è vuoto + cosa fare + il tasto che lo fa.
+function statoVuoto(ico, frase, cosa, { finti = false, aiuto = false, tasto = null } = {}) {
+  return `<div class="vuoto"><div class="ico" aria-hidden="true">${ico}</div><p class="frase">${frase}</p><p class="cosa">${cosa}</p>
+    ${tasto == null ? bottoneCarica() : tasto}${finti ? '<button class="btn grande" data-az="finti">Prova con dati finti</button>' : ''}${aiuto ? comeScaricare() : ''}</div>`;
+}
+// Pagine senza dati: ognuna dice cosa manca
+function benvenuto(frase = 'Nessun dato ancora.', cosa = 'Carica l\'estratto di Trade Republic.') {
+  return statoVuoto('💶', frase, cosa, { finti: true, aiuto: true });
 }
 function comeScaricare() {
-  return `<details class="aiuto"><summary>Come scarico il file CSV da Trade Republic? (consigliato)</summary>
-    <ol><li>Apri l'app Trade Republic sul telefono e tocca il tuo <b>profilo</b>.</li>
-    <li>Apri <b>Estratti conto</b> e poi <b>Esportazione operazioni</b> (o «Esportazione transazioni»).</li>
-    <li>Scegli tutte le operazioni, oppure un periodo, e crea il file.</li>
-    <li>Salvalo sul telefono e qui premi <b>Scegli il file</b>. Va bene anche <b>Condividi → Soldi</b>.</li></ol>
-    <p>I nomi delle voci possono cambiare un po' con gli aggiornamenti di Trade Republic. Ricaricare lo stesso file, o uno che si sovrappone, non crea doppioni.</p></details>
-    <details class="aiuto"><summary>Non trovo il CSV: posso usare il PDF?</summary>
-    <p>Sì, è la seconda scelta: apri l'<b>Estratto conto</b> in PDF e salvalo o condividilo con Soldi. Il CSV è più preciso perché le cifre sono già separate.</p></details>`;
+  return `<details class="aiuto"><summary>Come scarico l'estratto?</summary>
+    <ol><li>In Trade Republic tocca il tuo <b>profilo</b>.</li>
+    <li>Apri <b>Estratti conto</b> → <b>Esportazione operazioni</b>.</li>
+    <li>Scegli <b>tutte le operazioni</b> e crea il file.</li>
+    <li>Torna qui e tocca <b>Carica estratto</b>. Va bene anche <b>Condividi → Soldi</b>.</li></ol>
+    <p class="nota">Ricaricare lo stesso file non crea doppioni.</p></details>
+    <details class="aiuto"><summary>Non trovo «Esportazione operazioni»</summary>
+    <p>Va bene anche l'<b>estratto conto</b> in PDF: condividilo con Soldi o caricalo qui. È un po' meno preciso.</p></details>`;
 }
 
 // ---------- controllo delle cifre (cifre.js) ----------
@@ -158,42 +196,18 @@ function schedaPeriodo() {
   const da = f.map(x => x.da).sort()[0], al = f.map(x => x.a).sort().pop();
   return `<div class="periodo-dati"><p><b>Estratto caricato dal ${dataLunga(da)} al ${dataLunga(al)}</b></p>${f.map(x => `<small>${x.nome}: dal ${gmA(x.da)} al ${gmA(x.a)}</small>`).join('')}</div>`;
 }
-// ---------- HOME: solo 4 blocchi grandi ----------
-// 1 Quanto ho investito · 2 Spese fisse al mese · 3 Quanto posso spendere · 4 Da controllare (solo se serve). Il resto è sotto «Altro».
+// ---------- HOME ----------
 const grande = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' €';
-// Saldo del conto alle 00:00 del 1/11/2026 (punto di partenza del saldo) e come è stato ricavato, in una riga.
-const rigaSaldoIniz = () => {
-  const s = A.saldoIniz;
-  return s && s.valore != null ? `Saldo al 1° novembre 2026 (ore 00:00): <b>${euro(s.valore)}</b> — ${esc(s.come)}.` : `Saldo al 1° novembre 2026: non ricavabile — ${esc(s && s.come || '')}.`;
-};
-const blocco = (href, etichetta, numero, sotto, extra = '') => `<a class="blocco" href="#${href}"><span class="et">${etichetta}</span><b class="gran">${numero}</b><small>${sotto}</small>${extra}</a>`;
-function bloccoInvestito() {
-  const P = portafoglio(A, stato, PR.salvati(), TI.perPosizione());
-  const R = riepilogoTitoli(A.movsInv, stato.file.flatMap(f => f.nonCapite || []), null);
-  if (!R.nA && !R.nV && !P.investito) {
-    const nc = (R.nonCapite || []).length;
-    return blocco('investimenti', 'Quanto ho investito', '—', nc ? `Non trovo acquisti, ma ci sono ${nc} righe che non ho capito.` : 'Non trovo acquisti nell\'estratto.');
-  }
-  const V = P.attuale;
-  const sotto = V ? `Oggi valgono ${euro(V.valore, true)} (<span class="${colore(P.guadagno)}">${conSegno(P.guadagno)}</span>)` : `${R.nA} ${R.nA === 1 ? 'acquisto' : 'acquisti'} meno le vendite`;
-  return blocco('investimenti', 'Quanto ho investito', grande(P.investito), sotto);
-}
-function bloccoFisse() {
-  const R = fisseR();
-  const n = R.mensili.length + R.altre.length;
-  if (!n) return blocco('fisse', 'Spese fisse al mese', '—', R.forse.length ? `${R.forse.length} ${R.forse.length === 1 ? 'possibile da guardare' : 'possibili da guardare'}` : `Ho cercato in ${R.nOperazioni} operazioni: nessun pagamento ripetuto.`);
-  const prossimo = FI.avvisiFisse(R, A.oggi)[0];
-  const tra = f => f.tra === 0 ? 'oggi' : f.tra === 1 ? 'domani' : `tra ${f.tra} giorni`;
-  return blocco('fisse', 'Spese fisse al mese', grande(R.totaleMese), `${n} ${n === 1 ? 'pagamento che torna' : 'pagamenti che tornano'}`,
-    prossimo ? `<small class="prossimo">Prossimo: ${esc(prossimo.nome)} ${euro(prossimo.importo)} · ${tra(prossimo)}</small>` : '');
-}
-function bloccoSpendere() {
-  if (analisi() && A.saldo == null) return scheda('', `<span class="et">Quanto posso spendere</span><p class="piccolo">Scrivi quanto hai sul conto adesso e ti dico quanto puoi spendere al giorno.</p>${formSaldo()}`, 'blocco');
+// La Home (modello comune): UN numero grande («Posso spendere oggi»), il tasto arancione «Carica estratto»,
+// due tessere (Spese, Investimenti) e al massimo una scheda «Da fare». Il resto è sotto «Altro».
+function numeroOggi() {
+  if (analisi() && A.saldo == null) return `<section class="cima"><span class="et">Posso spendere oggi</span><p class="gran">—</p>
+    <p class="sub">Scrivi quanto hai sul conto e lo calcolo.</p>${formSaldo()}</section>`;
   if (analisi()) {
     const fine = A.stip ? `fino allo stipendio del ${dataBreve(A.fineCiclo)}` : 'fino a fine mese';
-    return `<section class="scheda blocco"><span class="et">Quanto posso spendere oggi</span>
-      <a class="gran-link" href="#spese"><b class="gran ${A.liberi < 0 ? 'rosso' : ''}">${grande(A.perGiorno)}<small> al giorno</small></b></a>
-      <small>${fine} · ${A.giorniRimasti} ${A.giorniRimasti === 1 ? 'giorno' : 'giorni'}${A.spesoOggi ? ` · oggi segnato ${euro(A.spesoOggi)}` : ''}</small>
+    return `<section class="cima"><span class="et">Posso spendere oggi</span>
+      <p class="gran ${A.liberi < 0 ? 'rosso' : ''}">${grande(A.perGiorno)}</p>
+      <p class="sub">${fine} · ${A.giorniRimasti} ${A.giorniRimasti === 1 ? 'giorno' : 'giorni'}${A.spesoOggi ? ` · oggi segnato ${euro(A.spesoOggi)}` : ''}</p>
       <details class="aiuto"><summary>Come lo calcolo</summary><div class="conto">
         ${riga('Sul conto', euro(A.saldo))}
         ${A.saldoIniz && A.saldoIniz.valore != null ? riga('Partenza: saldo al 1° novembre', euro(A.saldoIniz.valore)) : ''}
@@ -203,41 +217,83 @@ function bloccoSpendere() {
         ${riga('= liberi da spendere', euro(A.liberi), 'totale')}
       </div>${formSaldo()}</details></section>`;
   }
+  // prima del 28/12/2026 (decisione di Otto) niente calcolo: solo quanto hai speso questo mese
   const r = A.mesi.filter(x => x.spese > 0).pop();
-  return blocco('spese', 'Quanto posso spendere', r ? grande(r.spese) : '—', (r ? `speso a ${nomeMese(r.mese)}. Il calcolo di quanto puoi spendere parte a fine dicembre.` : 'Il calcolo parte a fine dicembre.') + (A.saldoIniz && A.saldoIniz.valore != null ? ` Saldo al 1° novembre: ${euro(A.saldoIniz.valore)}.` : ''));
+  return `<section class="cima"><span class="et">${r ? 'Speso a ' + nomeMese(r.mese).split(' ')[0].toLowerCase() : 'Speso questo mese'}</span>
+    <p class="gran">${r ? grande(r.spese) : '—'}</p>
+    <p class="sub">«Posso spendere oggi» parte dal 28 dicembre.</p></section>`;
 }
-// Da controllare: la cifra dubbia (una alla volta) oppure un breve elenco. Se non c'è niente, il blocco non c'è.
+function tessereHome() {
+  const r = A.mesi.filter(x => x.spese > 0).pop();
+  const P = portafoglio(A, stato, PR.salvati(), TI.perPosizione());
+  return `<div class="tessere-home">
+    ${bottoneCarica('<span class="ico" aria-hidden="true">📄</span><span>Carica estratto</span><small>una volta al mese</small>', 'tessera pri larga')}
+    <a class="tessera" href="#spese"><span class="ico" aria-hidden="true">🧾</span><span>Spese</span><small>${r ? nomeMese(r.mese).split(' ')[0] + ': ' + grande(r.spese) : 'mese per mese'}</small></a>
+    <a class="tessera" href="#investimenti"><span class="ico" aria-hidden="true">📈</span><span>Investimenti</span><small>${P.investito ? 'investiti ' + grande(P.investito) : 'quanto hai investito'}</small></a>
+  </div>`;
+}
+// Saldo del conto alle 00:00 del 1/11/2026 (punto di partenza del saldo) e come è stato ricavato, in una riga.
+const rigaSaldoIniz = () => {
+  const s = A.saldoIniz;
+  return s && s.valore != null ? `Saldo al 1° novembre 2026 (ore 00:00): <b>${euro(s.valore)}</b> — ${esc(s.come)}.` : `Saldo al 1° novembre 2026: non ricavabile — ${esc(s && s.come || '')}.`;
+};
+// «Da fare»: una sola scheda con le cose da guardare (cifre dubbie, addebiti in arrivo, domande…). Se non c'è niente, non c'è.
 function bloccoControllare() {
-  if (esitoCifre.domande.some(x => !cifreDopo.has(x.id))) return schedaCifre();
   const v = [];
+  const nd = esitoCifre.domande.filter(x => !cifreDopo.has(x.id)).length;
+  if (nd) v.push(['cifre', nd === 1 ? '1 cifra da controllare' : nd + ' cifre da controllare', 'Controlla']);
+  const arrivo = FI.avvisiFisse(fisseR(), A.oggi)[0];
+  if (arrivo) v.push(['fisse', `${arrivo.nome} ${euro(arrivo.importo)} ${arrivo.tra === 0 ? 'oggi' : arrivo.tra === 1 ? 'domani' : 'tra ' + arrivo.tra + ' giorni'}`, 'Guarda']);
   const nv = stato.movimenti.filter(m => (m.fonte === 'pdf' || m.fonte === 'csv') && (m.lv || 0) < LETTORE).length;
-  if (nv) v.push(['dati', `${nv} movimenti letti con una versione vecchia`, 'Rileggili']);
+  if (nv) v.push(['dati', `${nv} movimenti letti da una versione vecchia`, 'Rileggi']);
   if (A.domande.length) v.push(['domande', A.domande.length === 1 ? '1 domanda sulle categorie' : A.domande.length + ' domande sulle categorie', 'Rispondi']);
   const nc = stato.file.reduce((s, f) => s + (f.nonCapite || []).length, 0);
   if (nc) v.push(['investimenti', nc === 1 ? '1 riga dell\'estratto non capita' : nc + ' righe dell\'estratto non capite', 'Guarda']);
-  if (esitoCifre.mesiMancanti.length) v.push(['dati', `Mancano i dati di ${esitoCifre.mesiMancanti.slice(0, 3).map(k => nomeMese(k)).join(', ')}${esitoCifre.mesiMancanti.length > 3 ? '…' : ''}`, 'Carica']);
+  if (esitoCifre.mesiMancanti.length) v.push(['dati', `Mancano i dati di ${esitoCifre.mesiMancanti.slice(0, 2).map(k => nomeMese(k)).join(', ')}${esitoCifre.mesiMancanti.length > 2 ? '…' : ''}`, 'Carica']);
   if (analisi()) {
     const l = BU.calcola(A, stato).righe.filter(r => r.livello && r.budget > 0);
     if (l.length) v.push(['budget', l.length === 1 ? '1 voce del budget quasi finita' : l.length + ' voci del budget quasi finite', 'Guarda']);
   }
   if (!v.length) return '';
-  return scheda('Da controllare', `<ul class="da-fare">${v.map(([id, t, az]) => `<li><span>${esc(t)}</span><a class="btn" href="#${id}">${az}</a></li>`).join('')}</ul>`);
+  return scheda('Da fare', `<ul class="da-fare">${v.slice(0, 4).map(([id, t, az]) => `<li><span>${esc(t)}</span><a class="btn" href="#${id}">${az}</a></li>`).join('')}</ul>`);
 }
+// Pagina «Da controllare»: le cifre lette male, una alla volta
+function pCifre() {
+  if (!stato.movimenti.length) return benvenuto();
+  if (!esitoCifre.domande.length) return statoVuoto('✅', 'Nessuna cifra da controllare.', 'Le cifre lette sono a posto.', { tasto: '<a class="btn grande" href="#oggi">Torna alla Home</a>' });
+  return schedaCifre();
+}
+// ---------- ALTRO ----------
+// Sempre in quest'ordine (DESIGN.md §16): Come funziona · Novità · Impostazioni · le funzioni rare di Soldi.
 function pAltro() {
-  const n = A.domande.length;
-  const voci = [['spese', 'Spese', 'dove vanno i soldi, mese per mese'], ['budget', 'Budget', analisi() ? 'quanto spendere per ogni cosa' : 'parte a fine dicembre'], ['impara', 'Impara', 'lezioni brevi'], ...(n ? [['domande', 'Domande (' + n + ')', 'una cosa importante da chiarire']] : []), ['obiettivi', 'Obiettivi', 'quanto vuoi mettere da parte'], ...(A.archivio.length ? [['archivio', 'Archivio storico', 'i movimenti prima del 1° novembre 2026 (solo da leggere)']] : []), ['dati', 'Dati', 'carica l\'estratto conto, copia di sicurezza, novità']];
-  return `<div class="caselle una">${voci.map(([id, nome, cosa]) => `<a class="casella" href="#${id}"><b>${nome}</b><small>${cosa}</small></a>`).join('')}</div>`;
+  const n = A.domande.length, nuove = novitaNuova();
+  const voci = [
+    ['tutorial', 'Come funziona', 'rivedi le 3 schede'],
+    ['novita', 'Novità', nuove ? 'c\'è una versione nuova' : 'cosa è cambiato', nuove ? '<i class="pallino" aria-label="nuovo"></i>' : ''],
+    ['impostazioni', 'Impostazioni', 'stipendio, il tuo nome, privacy'],
+    ['fisse', 'Fisse', 'pagamenti che tornano ogni mese'],
+    ['budget', 'Budget', analisi() ? 'quanto spendere per ogni cosa' : 'parte a fine dicembre'],
+    ['impara', 'Impara', 'lezioni brevi sui soldi'],
+    ['domande', 'Domande', n ? (n === 1 ? '1 da rispondere' : n + ' da rispondere') : 'nessuna in attesa', n ? `<i class="num">${n > 99 ? '99+' : n}</i>` : ''],
+    ['obiettivi', 'Obiettivi', 'quanto mettere da parte'],
+    ['archivio', 'Archivio', 'movimenti prima di novembre 2026'],
+    ['dati', 'Dati', 'estratti caricati e copia di sicurezza']
+  ];
+  return `<div class="righe-altro">${voci.map(([id, nome, cosa, segno = '']) => id === 'tutorial'
+    ? `<button class="riga-altro" data-az="tutorial"><span><b>${nome}</b><small>${cosa}</small></span>${segno}<i class="freccia" aria-hidden="true">›</i></button>`
+    : `<a class="riga-altro" href="#${id}"><span><b>${nome}</b><small>${cosa}</small></span>${segno}<i class="freccia" aria-hidden="true">›</i></a>`).join('')}</div>
+    <p class="versione-piede">Soldi ${VERSIONE} · solo Trade Republic · i dati restano su questo telefono</p>`;
 }
 
 function pOggi() {
   if (!stato.movimenti.length) return benvenuto();
-  return bloccoInvestito() + bloccoFisse() + bloccoSpendere() + bloccoControllare();
+  return numeroOggi() + tessereHome() + bloccoControllare();
 }
 const segnaSpesa = () => `<form data-form="spesa" class="form">
       <label>Ho speso (€)<input name="importo" inputmode="decimal" required placeholder="12,50"></label>
       <label>Per cosa (facoltativo)<input name="descr" placeholder="es. pizza"></label>
       <label>Categoria<select name="cat">${categorieSpesa().map(c => `<option ${c === ultimaCat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
-      <button class="btn pri">Segna</button>
+      <button class="btn pri">Segna la spesa</button>
     </form><p class="nota">Sparisce da sola quando carichi l'estratto di quei giorni.</p>`;
 function formSaldo() {
   return `<form data-form="saldo" class="form in-linea"><label>Saldo di oggi (€)<input name="saldo" inputmode="decimal" required placeholder="${A && A.saldo != null ? A.saldo.toFixed(2).replace('.', ',') : '1.234,56'}"></label><button class="btn">Salva</button></form>`;
@@ -306,8 +362,10 @@ function rigaFissa(f, azione = 'fissa-nascondi', testo = 'Nascondi') {
     <span class="imp">${euro(f.importo)}</span><button class="mini" data-az="${azione}" data-k="${esc(f.id)}" aria-label="${testo} ${esc(f.nome)}">${testo}</button></li>`;
 }
 const elencoFisse = l => `<ul class="movimenti fisse">${l.map(f => rigaFissa(f)).join('')}</ul>`;
-function pFisse() {
-  if (!stato.movimenti.length) return benvenuto();
+const schedeSpese = v => `<div class="schede-tab" role="tablist"><a role="tab" href="#spese" aria-selected="${v === 'spese'}">Del mese</a><a role="tab" href="#fisse" aria-selected="${v === 'fisse'}">Fisse</a></div>`;
+function pFisse() { return schedeSpese('fisse') + pFisseDentro(); }
+function pFisseDentro() {
+  if (!stato.movimenti.length) return statoVuoto('📅', 'Nessuna spesa fissa ancora.', 'Carica l\'estratto: trovo da solo gli abbonamenti.');
   const R = fisseR();
   const n = R.mensili.length + R.altre.length;
   const resta = R.stipendio != null ? `<p>Stipendio medio <b>${euro(R.stipendio, true)}</b> · dopo le fisse restano <b class="${R.resta < 0 ? 'rosso' : ''}">${euro(R.resta, true)}</b> al mese</p>` : '';
@@ -345,14 +403,14 @@ function domandaDi(id) {
   return A.domande.find(x => x.id === id);
 }
 function pDomande() {
-  if (!stato.movimenti.length) return benvenuto();
+  if (!stato.movimenti.length) return benvenuto('Nessuna domanda.', 'Quando carichi l\'estratto, se ho un dubbio te lo chiedo qui.');
   const coda = [...A.domande.filter(d => !rimandate.has(d.id)), ...A.domande.filter(d => rimandate.has(d.id))];
   const inModifica = modifica && M.schedaNegozio(A.movs, modifica.verso, modifica.chiave);
   const d = inModifica || coda[0];
   const u = ultimaRisposta;
   const annulla = u ? `<p class="nota ultima">Ultima risposta: «${esc(u.nome)}» → ${esc(u.cat)}. Vale per <b>${quantiMov(u.n)}</b> di questo negozio e per i prossimi.${u.nuova ? ' Ho creato la categoria nuova: da ora te la propongo.' : ''}${u.nota ? ' Nota: «' + esc(u.nota) + '».' : ''} ${bt('cambia', 'Cambia', `data-chiave="${esc(u.chiave)}" data-verso="${u.verso}"`, 'mini')} ${bt('annulla-risposta', 'Annulla', '', 'mini')}</p>` : '';
   let carta;
-  if (!d) carta = scheda('Domande', `<p class="esito-ok">Nessuna domanda in attesa.</p>${annulla}`);
+  if (!d) carta = statoVuoto('✅', 'Nessuna domanda in attesa.', 'Le categorie sono a posto: guarda le tue spese.', { tasto: '<a class="btn grande" href="#spese">Guarda le spese</a>' }) + annulla;
   else {
     const nota = (stato.note || {})[d.id];
     const incerto = dubbio && dubbio.id === d.id ? dubbio : null;
@@ -386,7 +444,7 @@ function comeDecido() {
     <p>Guardo il <b>nome del negozio</b> (o la descrizione) e il tipo di operazione scritti nell'estratto. Vale la prima regola che si applica:</p>
     <ol class="punti">
       <li><b>Soldi tra i tuoi conti:</b> prima di novembre 2026, un bonifico in entrata con scritto «Intesa» o «Sanpaolo» è un «${M.DA_INTESA}». Non è un'entrata di lavoro.</li>
-      <li><b>File CSV:</b> il tipo di operazione è scritto da Trade Republic; per la carta uso il tipo di negozio (supermercato, carburante, bar…). I prelievi non sono spese. I bonifici a tuo nome e PayPal sono «Trasferimento».</li>
+      <li><b>Esportazione operazioni:</b> il tipo di operazione è scritto da Trade Republic; per la carta uso il tipo di negozio (supermercato, carburante, bar…). I prelievi non sono spese. I bonifici a tuo nome e PayPal sono «Trasferimento».</li>
       <li><b>Investimenti:</b> acquisti, vendite e piani di accumulo (c'è il codice del titolo o parole come «piano di accumulo»).</li>
       <li><b>Entrate:</b> prima conta quello che hai risposto tu; poi interessi e dividendi; poi rimborsi sulla carta. Un bonifico di almeno 200 € che si ripete in 2 mesi prima di novembre 2026 lo considero da Intesa (e te lo chiedo).</li>
       <li><b>Stipendio:</b> solo da novembre 2026 e solo il bonifico del tuo datore di lavoro. Se è molto diverso dal solito lo conto come entrata straordinaria.</li>
@@ -474,10 +532,11 @@ function sceltaNome() {
 }
 
 // ---------- SPESE ----------
-function pSpese() {
-  if (!stato.movimenti.length) return benvenuto();
+function pSpese() { return schedeSpese('spese') + pSpeseDentro(); }
+function pSpeseDentro() {
+  if (!stato.movimenti.length) return statoVuoto('🧾', 'Nessuna spesa ancora.', 'Carica l\'estratto del conto e le vedi qui.', { aiuto: true });
   const mesi = A.mesi.filter(r => r.spese > 0 || r.entrate > 0 || r.daIntesa > 0 || r.prelievi > 0);
-  if (!mesi.length) return scheda('Spese', '<p>Nessuna spesa trovata.</p>');
+  if (!mesi.length) return statoVuoto('🧾', 'Nessuna spesa in questo estratto.', 'Carica un estratto più recente.');
   const k = meseScelto && mesi.some(r => r.mese === meseScelto) ? meseScelto : mesi[mesi.length - 1].mese;
   const r = mesi.find(x => x.mese === k);
   const altri = A.mesiCompleti.filter(x => x.mese !== k);
@@ -495,24 +554,26 @@ function pSpese() {
   }).join('');
   const lista = A.movs.filter(m => M.mese(m.data) === k && (!filtroCat || m.cat === filtroCat)).reverse();
   const ultimi12 = A.mesi.slice(-12);
-  return scheda('Spese', `
+  return scheda('', `
       <label class="scegli-mese">Mese <select data-az-change="mese">${mesi.map(x => `<option value="${x.mese}" ${x.mese === k ? 'selected' : ''}>${nomeMese(x.mese)}</option>`).join('')}</select></label>
       <p class="numerone">${euro(r.spese, true)}<small> spesi</small></p>
       <p class="piccolo">${mediaTot ? `Di solito ${euro(mediaTot, true)} al mese. ` : ''}${k < M.mese(M.INIZIO_STIPENDIO) ? `Da Intesa ${euro(r.daIntesa, true)} (non è un\'entrata)` : `Entrate ${euro(r.entrate, true)}`}${r.investito ? ` · investiti ${euro(r.investito, true)}` : ''}${r.prelievi ? ` · prelevati in contanti ${euro(r.prelievi, true)} (non contati nelle spese)` : ''}</p>
       <div class="categorie">${barre}</div>
       <p class="nota">Tocca una categoria per vedere solo quelle spese.</p>`) +
+    voce('segna', 'Segna una spesa a mano', segnaSpesa()) +
     voce('mov', `Movimenti di ${nomeMese(k)}${filtroCat ? ' · ' + esc(filtroCat) : ''}`,
       (filtroCat ? '<button class="mini" data-az="filtro" data-cat-f="">Mostra tutti</button>' : '') + listaMov(lista, true) + '<p class="nota">Se una categoria è sbagliata cambiala: l\'app se lo ricorda per quel negozio.</p>') +
     voce('permese', 'Confronto tra i mesi', periodi() + scheda('Spese per mese', colonne(ultimi12.map(x => ({ e: nomeMese(x.mese), ec: nomeMese(x.mese, true).split(' ')[0], v: x.spese, classe: x.mese === k ? 's3' : 's1' })), { fmt: (v, p) => euro(v, !p) }))) +
-    voce('grafici', 'Giorno per giorno e ultimi movimenti', giornoPerGiorno() + ultimi()) +
-    voce('segna', 'Segna una spesa', segnaSpesa());
+    voce('grafici', 'Giorno per giorno e ultimi movimenti', giornoPerGiorno() + ultimi());
 }
 
 // ---------- ARCHIVIO STORICO ----------
 // Banca dati: i movimenti prima del 1/11/2026. Sola lettura, nessun totale, nessun conteggio nei dati dell'app.
 function pArchivio() {
   const l = A.archivio;
-  if (!l.length) return scheda('Archivio storico', '<p>Non ci sono movimenti prima del 1° novembre 2026.</p>');
+  if (!l.length) return stato.movimenti.length
+    ? statoVuoto('🗄️', 'Nessun movimento prima del 1° novembre 2026.', 'Se ne hai di più vecchi, carica l\'estratto con tutta la storia.')
+    : benvenuto('Archivio vuoto.', 'Carica l\'estratto: qui finiscono i movimenti più vecchi.');
   const perMese = new Map();
   for (const m of l) { const k = M.mese(m.data); if (!perMese.has(k)) perMese.set(k, []); perMese.get(k).push(m); }
   const riga1 = m => `<li><div><b>${esc(M.nomeBello(m.descr) || m.tipo || 'Movimento')}</b><small>${dataBreve(m.data)} · ${esc(m.cat || '')}</small></div><span>${euroSegno(m.importo)}</span></li>`;
@@ -608,7 +669,7 @@ async function trovaSimboli() {
 }
 // In cima: il codice (manca / attivo) e un solo campo per cercare.
 let incollaAMano = false, provaCodice = false, daAbbinare = null;
-const PASSI_CODICE = () => `<ol class="piccolo"><li>Apri <a href="${TI.ISCRIZIONE}" target="_blank" rel="noopener noreferrer">la pagina di iscrizione</a> (è in inglese).</li><li>Scegli «Investor», in «Organization» scrivi «personal», poi la tua email.</li><li>Premi «GET FREE API KEY» e copia il codice. Non serve nessuna carta.</li></ol>`;
+const PASSI_CODICE = () => `<ol class="piccolo"><li>Tocca «Apri l'iscrizione» qui sotto (la pagina è in inglese).</li><li>Scegli «Investor», in «Organization» scrivi «personal», poi la tua email.</li><li>Premi «GET FREE API KEY» e copia il codice. Non serve nessuna carta.</li></ol><a class="btn" href="${TI.ISCRIZIONE}" target="_blank" rel="noopener noreferrer">Apri l'iscrizione</a>`;
 const formCodice = () => `<form data-form="chiave-prezzi" class="form in-linea"><label>Codice di Alpha Vantage<input name="chiave" type="password" autocomplete="off" placeholder="incolla qui"></label><button class="btn piccolo">Salva</button></form>`;
 function statoCodice() {
   if (!TI.chiave()) return scheda('Manca il codice dei prezzi', `<p>Con un codice gratuito i prezzi arrivano da soli.</p>
@@ -651,7 +712,7 @@ function ricercaTitolo(aperteP) {
     esito = `<div class="esito-dubbio"><b>${esc(daAbbinare.nome)}: è uno di quelli che hai?</b></div>
       <div class="scelte">${liberi.map(p => `<button class="btn" data-az="abbina-titolo" data-chiave="${esc(p.chiave)}">Sì: ${esc(p.nome)}</button>`).join('')}<button class="btn" data-az="segui-titolo">No, voglio solo seguirlo</button></div>`;
   }
-  return scheda('Cerca un titolo', `<form data-form="cerca-titolo" data-chiave="alto" class="form cerca-grande"><input name="testo" aria-label="Cerca un titolo: nome o simbolo" placeholder="Nome o simbolo" value="${esc(r.testo || '')}" ${TI.chiave() ? '' : 'disabled'}><button class="btn pri" ${r.attesa || !TI.chiave() ? 'disabled' : ''}>${r.attesa ? 'Cerco…' : 'Cerca'}</button></form>
+  return scheda('Cerca un titolo', `<form data-form="cerca-titolo" data-chiave="alto" class="form cerca-grande"><input name="testo" aria-label="Cerca un titolo: nome o simbolo" placeholder="Nome o simbolo" value="${esc(r.testo || '')}" ${TI.chiave() ? '' : 'disabled'}><button class="btn" ${r.attesa || !TI.chiave() ? 'disabled' : ''}>${r.attesa ? 'Cerco…' : 'Cerca'}</button></form>
     ${TI.chiave() ? '' : '<p class="nota">Per cercare serve il codice qui sopra.</p>'}${esito}`);
 }
 const SEGUI = 'segui:';
@@ -665,6 +726,7 @@ function seguiti() {
 }
 
 function pInvestimenti() {
+  if (!stato.movimenti.length) return statoVuoto('📈', 'Nessun investimento ancora.', 'Carica l\'estratto di Trade Republic e li vedi qui.', { aiuto: true });
   verificaCodice();
   const I = A.inv, P = portafoglio(A, stato, PR.salvati(), TI.perPosizione());
   if (P.aperte.some(p => p.crypto)) aggiornaPrezzi();
@@ -689,7 +751,7 @@ function pInvestimenti() {
     ${riga('Guadagno incassato con le vendite', P.completo ? conSegno(P.realizzato) : 'non calcolabile')}
     ${riga('Commissioni pagate', euro(P.commissioni))}${riga('Tasse su acquisti e vendite', euro(P.tasse))}${riga('Bonus Saveback ricevuto', euro(P.saveback))}
     ${riga('Piani di accumulo', euro(pianoMese) + ' al mese')}${riga('Interessi e dividendi (12 mesi)', euro(interessi12))}
-    ${P.completo ? '' : '<p class="esito-dubbio">Per alcuni fondi mi mancano le quote: carica di nuovo il file CSV di Trade Republic con tutta la storia.</p>'}`;
+    ${P.completo ? '' : '<p class="esito-dubbio">Per alcuni fondi mi mancano le quote: carica di nuovo l\'esportazione operazioni di Trade Republic con tutta la storia.</p>'}`;
 
   const m = P.mesi;
   const etichette = l => [[0, nomeMese(l[0].mese, true)], [l.length - 1, nomeMese(l[l.length - 1].mese, true)]];
@@ -733,13 +795,13 @@ function pInvestimenti() {
   const ultimaFile = stato.file.map(f => f.ultima || f.a || '').sort().pop() || null;
   const R = riepilogoTitoli(A.movsInv, stato.file.flatMap(f => f.nonCapite || []), ultimaFile);
   const hero = !P.aperte.length && !P.chiuse.length && !I.posizioni.length
-    ? scheda('', `<span class="et">Hai investito</span><p class="gran">—</p><p class="piccolo">Nell'estratto non ho trovato acquisti.${(R.nonCapite || []).length ? ` Ci sono ${(R.nonCapite || []).length} righe che non ho capito: guarda «Estratto letto» qui sotto.` : ' Carica il file CSV con tutta la storia.'}</p>`, 'blocco')
+    ? scheda('', `<span class="et">Hai investito</span><p class="gran">—</p><p class="piccolo">Nell'estratto non ho trovato acquisti.${(R.nonCapite || []).length ? ` Ci sono ${(R.nonCapite || []).length} righe che non ho capito: guarda «Estratto letto» qui sotto.` : ' Carica l\'esportazione operazioni con tutta la storia.'}</p>${bottoneCarica('Carica estratto', 'btn grande')}`, 'blocco')
     : scheda('', `<span class="et">Hai investito</span><p class="gran">${grande(P.investito)}</p>
       <p class="piccolo">${V ? `Oggi valgono <b>${euro(V.valore, true)}</b> (<span class="${colore(P.guadagno)}">${conSegno(P.guadagno)}</span>)` : `Acquisti meno vendite${R.ultima ? ', fino al ' + dataLunga(R.ultima) : ''}.`}</p>
       ${pianoMese > 0 ? `<p class="piccolo">Piano di accumulo: ${euro(pianoMese, true)} al mese</p>` : ''}
       ${V ? '' : '<p class="nota">Il valore di oggi non lo so: puoi scriverlo in «Quanto valgono oggi».</p>'}`, 'blocco');
   const fine = R.ultima;
-  const arrivaFino = fine && M.giorniTra(fine, A.oggi) >= 2 ? `<p class="nota">L'estratto arriva fino al ${dataLunga(fine)}. <a href="#dati">Carica uno più recente</a></p>` : '';
+  const arrivaFino = fine && M.giorniTra(fine, A.oggi) >= 2 ? `<p class="nota">L'estratto arriva fino al ${dataLunga(fine)}. </p><a class="link" href="#dati">Carica uno più recente</a>` : '';
   const regali = P.regali.length ? scheda('Regalo/bonus', `<p class="piccolo">Non sono investimenti scelti da te: sembrano regali di Trade Republic. Non li conto.</p><ul class="posizioni">${P.regali.map(g => `<li><div class="testa"><b>${esc(g.nome)}</b><span class="valore-titolo">${g.valore ? euro(g.valore) : '—'}</span></div></li>`).join('')}</ul>`) : '';
   const nonCapite = (R.nonCapite || []).length;
   const estratto = scheda('Estratto letto', `<ul class="estratto">
@@ -837,7 +899,7 @@ const restaTesto = B => B.resta == null ? 'Lo stipendio non è ancora noto.' : B
 const barra = r => `<span class="traccia bud ${r.livello}"><span style="width:${Math.min(100, r.quota * 100).toFixed(1)}%"></span></span>`;
 const notaVoce = r => (r.budget > 0 || r.speso > 0 ? statoVoce(r) : '') + (r.scelto && r.tipo !== 'scelta' ? ` · scelto da te (proposta ${euro(r.proposta, true)})` : '');
 function pBudget() {
-  if (!stato.movimenti.length) return benvenuto();
+  if (!stato.movimenti.length) return benvenuto('Nessun budget ancora.', 'Carica l\'estratto: ti propongo quanto spendere per ogni cosa.');
   if (!analisi()) return scheda('Budget', RACCOLTA + '<p class="nota">Soldi propone, decidi tu. Non è consulenza finanziaria.</p>', 'evidenza') + schedaStipendio();
   const B = BU.calcola(A, stato);
   const ultimoGiorno = M.piuGiorni(B.fine, -1);
@@ -944,7 +1006,7 @@ function pObiettivi() {
       <small>${manca <= 0 ? 'Raggiunto!' : alMese ? `Mancano ${euro(manca, true)}: ${euro(alMese, true)} al mese fino a ${dataLunga(o.data)}${A.risparmioMese && alMese > A.risparmioMese ? ' — più del risparmio del mese che hai scelto' : ''}.` : `Mancano ${euro(manca, true)}.`}</small>
       <form data-form="messi" data-id="${esc(o.id)}" class="form in-linea"><label>Messi da parte finora (€)<input name="messi" inputmode="decimal" value="${String(o.messi || 0).replace('.', ',')}"></label><button class="btn piccolo">Ok</button><button type="button" class="mini" data-az="togli-obiettivo" data-id="${esc(o.id)}">elimina</button></form></li>`;
   }).join('');
-  const obiettivi = scheda('Obiettivi', `${obi ? `<ul class="posizioni">${obi}</ul>` : '<p>Nessun obiettivo ancora. Per esempio: «Fondo emergenze 3.000 €» o «Vacanza estate 800 €».</p>'}
+  const obiettivi = scheda('Obiettivi', `${obi ? `<ul class="posizioni">${obi}</ul>` : statoVuoto('🎯', 'Nessun obiettivo ancora.', 'Scrivine uno, per esempio «Vacanza 800 €».', { tasto: '<button class="btn grande" data-az="nuovo-obiettivo">Scrivi un obiettivo</button>' })}
     <details class="aiuto" ${obi ? '' : 'open'}><summary>Nuovo obiettivo</summary><form data-form="obiettivo" class="form">
     <label>Nome<input name="nome" required placeholder="es. Vacanza"></label>
     <label>Cifra (€)<input name="cifra" inputmode="decimal" required placeholder="800"></label>
@@ -979,7 +1041,7 @@ const NUOVA_CHIAVE = 'https://github.com/settings/personal-access-tokens/new?nam
 function corpoArchivio() {
   const ha = PR.chiaveArchivio();
   return `<p class="piccolo">Il tuo PC salva i prezzi delle crypto in un archivio privato. Questo è <b>facoltativo</b>: senza chiave le crypto si aggiornano lo stesso. ETF e fondi lì non ci sono.</p>
-    ${ha ? '' : `<ol class="piccolo"><li>Apri <a href="${NUOVA_CHIAVE}" target="_blank" rel="noopener noreferrer">la pagina della nuova chiave</a> (è in inglese) ed entra con il tuo account GitHub.</li><li>In «Repository access» scegli «Only select repositories» e poi solo «soldi-prezzi».</li><li>Controlla che in «Permissions» ci sia «Contents: Read-only» e nient'altro da aggiungere.</li><li>Premi «Generate token», copia la chiave e incollala qui.</li></ol>`}
+    ${ha ? '' : `<ol class="piccolo"><li>Tocca «Apri la pagina della chiave» qui sotto (è in inglese) ed entra con il tuo account GitHub.</li><li>In «Repository access» scegli «Only select repositories» e poi solo «soldi-prezzi».</li><li>Controlla che in «Permissions» ci sia «Contents: Read-only» e nient'altro da aggiungere.</li><li>Premi «Generate token», copia la chiave e incollala qui.</li></ol><a class="btn" href="${NUOVA_CHIAVE}" target="_blank" rel="noopener noreferrer">Apri la pagina della chiave</a>`}
     ${esitoArchivio ? `<p class="${esitoArchivio.startsWith('Funziona') ? 'nota' : 'esito-dubbio'}">${esc(esitoArchivio)}</p>` : ''}
     <form data-form="chiave-archivio" class="form in-linea"><label>Chiave dell'archivio<input name="chiave" type="password" autocomplete="off" placeholder="${ha ? 'salvata ✓' : 'incolla qui'}"></label><button class="btn piccolo">Salva e prova</button>${ha ? '<button type="button" class="mini" data-az="togli-chiave-archivio">togli la chiave</button>' : ''}</form>
     <p class="nota">La chiave resta solo su questo telefono, va solo a GitHub e non entra nella copia di sicurezza. Scade dopo un anno. Usane una che legge soltanto «soldi-prezzi».</p>`;
@@ -991,39 +1053,48 @@ async function provaArchivio() {
   esitoArchivio = r.errore || (!date.length ? 'La chiave apre l’archivio, ma non ci sono prezzi.' : `Funziona. ${PR.quandoPrezzo(date[date.length - 1])}.`);
   disegna();
 }
+// Dati: gli estratti caricati, la copia di sicurezza, ricominciare. (Stipendio, nome e privacy sono in Impostazioni.)
 function pDati() {
-  const imp = stato.impostazioni;
-  const files = stato.file.length ? `<ul class="movimenti">${stato.file.map(f => `<li><div><b>${esc(f.nome)}</b><small>dal ${dataBreve(f.da)} al ${dataLunga(f.a)} · caricato il ${dataBreve(f.il.slice(0, 10))}</small></div><span>${f.n} mov.${f.cid ? ` <button class="btn piccolo" data-az="togli-file" data-cid="${esc(f.cid)}">Togli</button>` : ""}</span></li>`).join('')}</ul>` : '<p>Nessun file caricato.</p>';
-  const carica = scheda('Carica l\'estratto conto', `
-      <label class="btn pri grande">Scegli il file (meglio il CSV, va bene anche il PDF)<input type="file" accept=".pdf,.csv,.txt,application/pdf,text/csv" multiple data-carica hidden></label>
-      <p class="nota">Una volta al mese. Il file resta su questo telefono.</p>
-      ${comeScaricare()}
-      ${stato.demo ? '<button class="btn" data-az="togli-finti">Togli i dati finti</button>' : (stato.file.length || stato.movimenti.length ? '' : `<button class="btn" data-az="finti">Prova con dati finti</button>`)}`);
+  const files = stato.file.length ? `<ul class="movimenti">${stato.file.map(f => `<li><div><b>${esc(f.nome)}</b><small>dal ${dataBreve(f.da)} al ${dataLunga(f.a)} · caricato il ${dataBreve(f.il.slice(0, 10))}</small></div><span>${f.n} mov.${f.cid ? ` <button class="mini" data-az="togli-file" data-cid="${esc(f.cid)}">Togli</button>` : ""}</span></li>`).join('')}</ul>` : '';
+  const carica = stato.movimenti.length || stato.file.length
+    ? scheda('Carica l\'estratto', `${bottoneCarica()}<p class="nota">Una volta al mese. Il file resta su questo telefono.</p>${comeScaricare()}
+      ${stato.demo ? '<button class="btn" data-az="togli-finti">Togli i dati finti</button>' : ''}`)
+    : statoVuoto('📄', 'Nessun estratto caricato.', 'Carica l\'estratto di Trade Republic.', { finti: true, aiuto: true });
   return schedaPeriodo() + carica +
-    voce('file', 'File caricati', files + stato.file.filter(f => f.riepilogo).map(f => `<h3>${esc(f.nome)}</h3>${bloccoRiepilogo(f.riepilogo, f.righe)}`).join('')) +
-    (stato.movimenti.some(m => m.chi) ? voce('nome', 'I tuoi bonifici', `<p>${M.nomeTitolare(stato) ? `I bonifici da e verso <b>${esc(M.nomeTitolare(stato))}</b> sono soldi tuoi spostati («Trasferimento»).` : 'Dimmi quale nome è il tuo: i bonifici da e verso quel nome non conteranno come entrate o spese.'}</p>${sceltaNome()}`) : '') +
+    (stato.file.length ? voce('file', 'Estratti caricati', files + stato.file.filter(f => f.riepilogo).map(f => `<h3>${esc(f.nome)}</h3>${bloccoRiepilogo(f.riepilogo, f.righe)}`).join('')) : '') +
     (stato.file.some(f => f.controllo) ? voce('controllo', 'Controllo cifre', stato.file.filter(f => f.controllo).map(f => riquadroControllo(f.nome, f.controllo)).join('')) : '') +
-    voce('stipendio', 'Stipendio', A.stip && A.stip.trovato
+    voce('copia', 'Copia di sicurezza', `<p class="piccolo">I dati stanno solo su questo telefono: se cambi telefono si perdono. Puoi salvarne una copia in un file.</p>
+      <button class="btn" data-az="esporta">Salva una copia</button>
+      <label class="btn">Ripristina una copia<input type="file" accept=".json,application/json" data-ripristina hidden></label>`) +
+    voce('condividi', 'Dal menu «Condividi»', `<p class="piccolo">In Trade Republic apri l'estratto, tocca <b>Condividi</b> e scegli <b>Soldi</b>: lo leggo subito.</p><p class="nota">Serve Soldi installata sul telefono (Chrome → ⋮ → «Aggiungi a schermata Home»). Il file viene tolto appena letto.</p>`) +
+    voce('reset', 'Ricominciare da capo', `<p class="nota">Se le cifre non ti sembrano giuste: cancella tutto e ricarica l'estratto.</p><button class="btn ko" data-az="cancella">Cancella tutti i dati</button>${pulitiAvvio ? `<p class="esito-dubbio">All'apertura ho tolto ${pulitiAvvio} movimenti con cifre non credibili o dati finti.</p>` : ''}`);
+}
+// Impostazioni: stipendio, il tuo nome nei bonifici, prezzi dal PC, privacy, cosa conta l'app.
+function pImpostazioni() {
+  const imp = stato.impostazioni;
+  return voce('stipendio', 'Stipendio', A.stip && A.stip.trovato
       ? `<p>Stipendio letto: <b>${euro(A.stip.importo)}</b> del ${dataLunga(A.stip.ultimo)}, da <b>${esc(A.stip.nome)}</b> (${A.stip.volte === 1 ? '1 volta' : A.stip.volte + ' volte'}).</p>`
-      : `<p>Non ancora trovato: cerco, da novembre 2026, il bonifico del tuo datore di lavoro. Puoi scriverlo tu, finché non lo vedo.</p>
+      : `<p class="piccolo">Non ancora trovato: cerco il bonifico del tuo datore di lavoro da novembre 2026. Intanto puoi scriverlo tu.</p>
         <form data-form="stipendio" class="form griglia2"><label>Quanto (€)<input name="importo" inputmode="decimal" value="${imp.stipendioImporto || ''}"></label>
-        <label>Che giorno del mese<input name="giorno" inputmode="numeric" value="${imp.stipendioGiorno || ''}"></label><button class="btn">Salva</button></form>`) +
-    voce('copia', 'Copia di sicurezza', `<p class="piccolo">I dati stanno solo in questo browser: se li cancelli o cambi telefono si perdono (basta ricaricare gli estratti). Puoi salvarne una copia in un file.</p>
-      <button class="btn" data-az="esporta">Salva una copia sul telefono</button>
-      <label class="btn">Ripristina da una copia<input type="file" accept=".json,application/json" data-ripristina hidden></label>`) +
-    voce('condividi', 'Dal menu «Condividi»', `<p>In Trade Republic apri l'estratto conto (PDF), tocca <b>Condividi</b> e scegli <b>Soldi</b>: lo leggo subito. Serve Soldi installata sul telefono (Chrome → ⋮ → «Aggiungi a schermata Home»). Il file resta sul telefono e viene tolto appena letto.</p>`) +
+        <label>Che giorno del mese<input name="giorno" inputmode="numeric" value="${imp.stipendioGiorno || ''}"></label><button class="btn">Salva lo stipendio</button></form>`) +
+    voce('nome', 'I tuoi bonifici', stato.movimenti.some(m => m.chi)
+      ? `<p class="piccolo">${M.nomeTitolare(stato) ? `I bonifici da e verso <b>${esc(M.nomeTitolare(stato))}</b> sono soldi tuoi spostati.` : 'Tocca il tuo nome: i bonifici da e verso quel nome non contano come entrate o spese.'}</p>${sceltaNome()}`
+      : '<p class="piccolo">Qui sceglierai il tuo nome, quando l\'estratto avrà dei bonifici.</p><a class="btn" href="#dati">Vai a Dati</a>') +
     voce('archivio', 'Prezzi dal tuo PC (facoltativo)', corpoArchivio()) +
     voce('privacy', 'Privacy e limiti', `<ul class="punti">
       <li>Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server e non manda i tuoi dati a nessuno (è bloccata anche tecnicamente: parla solo con il proprio sito, con Claude, con i siti dei prezzi (CoinPaprika e Alpha Vantage) e con il tuo archivio privato dei prezzi su GitHub).</li>
       <li>Unica eccezione, solo se premi «Chiedi a Claude» in Investimenti: parte un riassunto di <b>soli totali arrotondati</b>, che puoi leggere prima. Niente movimenti, negozi, nomi o date.</li>
       <li>L'app non entra nel conto e non muove soldi: legge solo il file che carichi tu.</li>
-      <li>Niente notifiche sul telefono: gli avvisi e la lezione proposta li trovi in <b>Oggi</b>.</li>
+      <li>Niente notifiche sul telefono: gli avvisi li trovi nella <b>Home</b>, nella scheda «Da fare».</li>
       <li>Se hai crypto, in Investimenti il telefono legge i prezzi da CoinPaprika: chiede sempre lo stesso elenco di 14 crypto e non manda nulla di tuo (il sito vede solo la connessione).</li>
       <li>ETF e azioni: solo se salvi il tuo codice di Alpha Vantage. Gli arrivano le parole che cerchi (anche il nome dei tuoi titoli, se premi «Trova i simboli»), le sigle dei titoli scelti e il codice: può sapere quali titoli segui, mai quante quote o quanti soldi. Senza codice il valore lo scrivi tu.</li>
       <li>${AVVERTENZA}</li></ul>`) +
-    voce('novita', 'Novità', '<div id="novita" class="piccolo">…</div>') +
-    voce('reset', 'Ricominciare da capo', `<p class="nota">Se le cifre non ti sembrano giuste: cancella tutto e ricondividi l'estratto conto.</p><button class="btn ko" data-az="cancella">Cancella tutti i dati e ricomincia</button>${pulitiAvvio ? `<p class="esito-dubbio">All'apertura ho tolto ${pulitiAvvio} movimenti con cifre non credibili o dati finti.</p>` : ''}`) +
-    `<p class="versione-piede">Soldi v${VERSIONE} · solo Trade Republic</p>`;
+    voce('uso', 'Cosa conta l\'app', `<p class="piccolo">Per capire cosa migliorare, Soldi conta solo <b>quali schermate apri e quali tasti tocchi</b>, giorno per giorno.</p>
+      <p class="nota">Mai cifre, nomi, negozi o testi. I conteggi restano su questo telefono e non vanno da nessuna parte.</p>`);
+}
+// Novità: una pagina in Altro (niente finestra che copre la Home). Aprendola si spegne il pallino.
+function pNovita() {
+  return '<div id="novita" class="novita">…</div>';
 }
 async function mostraNovita() {
   const el = document.getElementById('novita'); if (!el) return;
@@ -1125,18 +1196,20 @@ async function importa(files) {
   }
   inLettura = null;
   if (annulla.annullato) {
+    try { Uso.abbandono('carica'); } catch {}
     conferma(`<h2>Lettura interrotta</h2><p>Non ho salvato niente: i tuoi dati sono rimasti com'erano.</p><button class="btn pri grande" data-az="chiudi-conferma">Ok, ho capito</button>`);
     return;
   }
   const totBuoni = risultati.reduce((n, r) => n + r.buoni.length, 0);
   if (!totBuoni) {
+    try { Uso.errore('lettura'); } catch {}
     // niente di affidabile: non si tocca nulla e lo si dice chiaramente
     const dubbi = risultati.flatMap(r => r.dubbi);
     const lungo = errori.some(e => e.codice === 'lungo');
     conferma(`<h2>Non ho caricato niente</h2>
       ${errori.map(e => `<p><b>${esc(e.nome)}</b>: ${esc(e.msg)}</p>`).join('')}
       ${dubbi.length ? `<p>Non sono riuscito a leggere in modo affidabile ${dubbi.length === 1 ? 'la riga' : 'le ' + dubbi.length + ' righe'} di questo file, quindi non ho aggiunto nulla (meglio niente che cifre sbagliate).</p>${elencoDubbi(dubbi)}` : ''}
-      <p class="nota">I tuoi dati sono rimasti com'erano. ${lungo ? '' : 'Se il file è un estratto conto di Trade Republic e continua a non andare, prova con l\'esportazione CSV delle transazioni, oppure con un estratto più corto (un anno per volta).'}</p>
+      <p class="nota">I tuoi dati sono rimasti com'erano. ${lungo ? '' : 'Se il file è un estratto conto di Trade Republic e continua a non andare, prova con l\'esportazione operazioni di Trade Republic, oppure con un estratto più corto (un anno per volta).'}</p>
       <button class="btn pri grande" data-az="chiudi-conferma">Ok, ho capito</button>`);
     return;
   }
@@ -1162,7 +1235,7 @@ function schermataSospeso() {
     ${risultati.map(r => riquadroControllo(risultati.length > 1 ? r.nome : '', r.controllo)).join('')}
     <div class="esito-dubbio"><b>Cosa non ho letto bene</b><ul class="punti">${nonLetto(risultati, errori).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>
     ${dubbi.length ? `<h3>Le righe sospette</h3>${elencoDubbi(dubbi)}` : ''}
-    <p class="nota">Se salvi solo le righe sicure, i totali saranno un po' più bassi o più alti del vero della differenza qui sopra. Se invece non salvi niente puoi provare con un estratto più corto (un anno per volta) o con il file CSV.</p>
+    <p class="nota">Se salvi solo le righe sicure, i totali saranno un po' più bassi o più alti del vero della differenza qui sopra. Se invece non salvi niente puoi provare con un estratto più corto (un anno per volta) o con l'esportazione operazioni.</p>
     <div class="azioni-conferma">
       <button class="btn pri grande" data-az="salva-sicure">Salva le ${sicure} righe sicure</button>
       <button class="btn" data-az="scarta-sospeso">Non salvare niente</button>
@@ -1221,8 +1294,9 @@ function salvaRisultati(risultati, errori, prima) {
     return;
   }
   cifreDopo.clear(); location.hash = '#oggi'; disegna();
+  try { Uso.ok('carica'); } catch {}
   if (!risultati.some(r => r.buoni.length)) {
-    conferma(`<h2>Niente di nuovo</h2><p>Questi giorni sono già coperti dal file CSV, che è più preciso: non ho aggiunto niente.</p><button class="btn pri grande" data-az="chiudi-conferma">Ok, ho capito</button>`);
+    conferma(`<h2>Niente di nuovo</h2><p>Questi giorni sono già coperti dall'esportazione operazioni, che è più precisa: non ho aggiunto niente.</p><button class="btn pri grande" data-az="chiudi-conferma">Ok, ho capito</button>`);
     return;
   }
 
@@ -1254,7 +1328,7 @@ function salvaRisultati(risultati, errori, prima) {
     ${!soloCsv && !verificati && !dubbi.length && !avvisi.length ? `<p class="nota">Non ho potuto controllare tutti gli importi con i saldi del file: dai un'occhiata ai totali qui sotto.</p>` : ''}
     ${risultati.map(r => r.buoni.length ? bloccoRiepilogo(r.riepilogo, r.info.nRighe) : '').join('')}
     ${soloCsv && stato.impostazioni.mioNome == null && !M.nomeTitolare(stato) && tutti.some(m => m.chi) ? `<div class="esito-dubbio"><b>Quale di questi nomi sei tu?</b> I bonifici da e verso il tuo nome non contano come entrate o spese.${sceltaNome()}</div>` : ''}
-    ${giaNelCsv ? `<p class="nota">${giaNelCsv} righe del PDF non aggiunte: quei giorni sono già nel file CSV.</p>` : ''}
+    ${giaNelCsv ? `<p class="nota">${giaNelCsv} righe del PDF non aggiunte: quei giorni sono già nell'esportazione operazioni.</p>` : ''}
     ${soloCsv ? '' : `<h3>Anno per anno</h3>
     ${tabellaAnni(tutti)}`}
     ${notaIntesa(cid)}
@@ -1297,6 +1371,7 @@ function elencoDubbi(dubbi) {
   return `<ul class="movimenti dubbi">${dubbi.slice(0, 12).map(d => `<li><div><b>${esc(M.nomeBello(d.descr) || 'Riga')}</b><small>${d.data ? gm(d.data) + ' · ' : ''}${esc(d.motivo)}</small></div><span>${d.importo != null ? euroSegno(d.importo) : '?'}</span></li>`).join('')}</ul>${dubbi.length > 12 ? `<p class="nota">…e altre ${dubbi.length - 12}.</p>` : ''}`;
 }
 function annullaCaricamento() {
+  try { Uso.abbandono('carica'); } catch {}
   if (ultimoPrima == null) { chiudiConferma(); return; }
   try { stato = Object.assign(vuoto(), JSON.parse(ultimoPrima)); } catch { stato = vuoto(); }
   ultimoPrima = null; salva(); chiudiConferma(); disegna();
@@ -1316,12 +1391,22 @@ function caricaFinti() {
   salva(); location.hash = '#oggi'; disegna(); avviso('Caricati 12 mesi di dati FINTI per provare.');
 }
 
+// Azioni che hanno già il loro modo di tornare indietro (o che non salvano niente): niente «Annulla» in basso.
+const SENZA_ANNULLA = new Set(['annulla-caricamento', 'annulla-risposta', 'chiudi-conferma', 'interrompi', 'salva-sicure', 'scarta-sospeso', 'esporta', 'chiedi-claude', 'copia-domanda']);
+let senzaConferma = false; // le lezioni di Impara: aprire o segnare una lezione non è un «salvataggio»
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-az]'); if (!b) return;
+  try { Uso.tasto(b.dataset.az); } catch {}
+  if (b.dataset.az === 'tutorial') { tutorial(0); return; }
+  if (SENZA_ANNULLA.has(b.dataset.az)) { azioneClick(b); return; }
+  conAnnulla(() => azioneClick(b));
+});
+function azioneClick(b) {
   const az = b.dataset.az;
   if (az === 'vai-piano') { location.hash = '#impara'; setTimeout(() => { I.apriPiano(); disegna(); }, 30); return; }
   if (az === 'vai-lezione') { location.hash = '#impara'; setTimeout(() => { I.azione('lezione', b, stato, M.oggiISO()); disegna(); }, 30); return; }
   if (I.azione(az, b, stato, M.oggiISO())) {
+    senzaConferma = az !== 'impara-avvisi';
     if (az === 'impara-avvisi') avviso(stato.impara.spento ? 'Non ti propongo più lezioni. Le trovi sempre in «Impara».' : 'Proposta settimanale riaccesa.');
     salva(); disegna(); if (az === 'lezione' || az === 'letta' || az === 'impara-indice' || az === 'pac-apri' || az === 'pac-chiudi') window.scrollTo(0, 0);
     return;
@@ -1348,13 +1433,13 @@ document.addEventListener('click', e => {
   else if (az === 'a-mano') { aperte.add('numeri'); disegna(); const i = document.querySelector('[data-form="valore-totale"] input'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); } else avviso('Prima carica il file di Trade Republic in «Dati».'); }
   else if (az === 'fissa-nascondi') { stato.fisseNascoste = Object.assign({}, stato.fisseNascoste, { [b.dataset.k]: true }); salva(); disegna(); avviso('Nascosta. La ritrovi in «Nascosti», in fondo.'); }
   else if (az === 'fissa-ripristina') { const x = Object.assign({}, stato.fisseNascoste); delete x[b.dataset.k]; stato.fisseNascoste = x; salva(); disegna(); }
-  else if (az === 'chiudi-novita') chiudiNovita();
   else if (az === 'interrompi') { if (inLettura) inLettura.annullato = true; b.textContent = 'Mi fermo…'; b.disabled = true; }
   else if (az === 'salva-sicure') { if (inSospeso) salvaRisultati(inSospeso.risultati, inSospeso.errori, inSospeso.prima); }
-  else if (az === 'scarta-sospeso') { inSospeso = null; chiudiConferma(); avviso('Non ho salvato niente.'); }
+  else if (az === 'scarta-sospeso') { try { Uso.abbandono('carica'); } catch {} inSospeso = null; chiudiConferma(); avviso('Non ho salvato niente.'); }
   else if (az === 'annulla-caricamento') annullaCaricamento();
   else if (az === 'togli-file') { if (confirm('Tolgo da Soldi i movimenti di questo file? (Il file originale non viene toccato.)')) { const c = b.dataset.cid; stato.movimenti = stato.movimenti.filter(m => m.cid !== c); stato.file = stato.file.filter(f => f.cid !== c); salva(); disegna(); avviso('Movimenti di quel file tolti.'); } }
   else if (az === 'finti') caricaFinti();
+  else if (az === 'nuovo-obiettivo') { const i = document.querySelector('[data-form="obiettivo"] input[name="nome"]'); if (i) { i.closest('details').open = true; i.scrollIntoView({ block: 'center' }); i.focus(); } }
   else if (az === 'mio-nome') { stato.impostazioni.mioNome = b.dataset.nome; salva(); disegna(); chiudiConferma(); avviso(b.dataset.nome ? 'Ok: quei bonifici sono soldi tuoi spostati.' : 'Ok, nessun nome.'); }
   else if (az === 'rispondi') rispondi(b.dataset.id, b.dataset.catR);
   else if (az === 'dopo') { rimandate.delete(b.dataset.id); rimandate.add(b.dataset.id); dubbio = null; disegna(); }
@@ -1383,26 +1468,31 @@ document.addEventListener('click', e => {
     const t = testoDomanda(totaliPerConsigli(A, stato));
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => avviso('Riassunto copiato: incollalo in una chat con Claude.'), () => avviso('Non riesco a copiare: apri «Leggi esattamente cosa viene mandato» e copialo a mano.'));
   }
-});
+}
 document.addEventListener('change', async e => {
   const t = e.target;
-  if (t.matches('[data-carica]') && t.files.length) { await importa([...t.files]); t.value = ''; }
+  if (t.matches('[data-carica]') && t.files.length) { try { Uso.inizia('carica'); } catch {} await importa([...t.files]); t.value = ''; }
   else if (t.matches('[data-ripristina]') && t.files.length) {
-    try { const d = JSON.parse(await t.files[0].text()); if (!Array.isArray(d.movimenti)) throw 0; stato = Object.assign(vuoto(), d); salva(); disegna(); avviso('Copia ripristinata.'); }
+    const prima = JSON.stringify(stato);
+    try { const d = JSON.parse(await t.files[0].text()); if (!Array.isArray(d.movimenti)) throw 0; stato = Object.assign(vuoto(), d); salva(); disegna(); avviso('Copia ripristinata.', prima); }
     catch { avviso('Questo file non è una copia di Soldi.'); }
   } else if (t.matches('[data-az-change="mese"]')) { meseScelto = t.value; filtroCat = ''; disegna(); }
-  else if (t.matches('select[data-cat]')) {
+  else if (t.matches('select[data-cat]')) conAnnulla(() => {
     const m = stato.movimenti.find(x => x.id === t.dataset.cat); if (!m) return;
     const k = M.chiaveEsercente(m.descr);
     if (t.value === M.DA_CONTROLLARE) return;
     stato.regole[k] = t.value; m.catManuale = t.value;
     const altri = stato.movimenti.filter(x => x !== m && !x.catManuale && M.chiaveEsercente(x.descr) === k).length;
     salva(); disegna(); avviso(`Ok: «${M.nomeBello(m.descr)}» va in ${t.value}${altri ? ` (anche le altre ${altri})` : ''}.`);
-  }
+  });
 });
 document.addEventListener('submit', e => {
   const f = e.target.closest('form[data-form]'); if (!f) return;
   e.preventDefault();
+  try { Uso.tasto('modulo-' + f.dataset.form); } catch {}
+  conAnnulla(() => inviaModulo(f));
+});
+function inviaModulo(f) {
   const d = Object.fromEntries(new FormData(f));
   const tipo = f.dataset.form;
   if (tipo === 'cerca-titolo') { if (String(d.testo || '').trim()) daAbbinare = null; cercaTitolo(f.dataset.chiave, String(d.testo).trim()); return; }
@@ -1430,7 +1520,7 @@ document.addEventListener('submit', e => {
   else if (tipo === 'spesa') {
     const v = numero(d.importo); if (!v) return avviso('Scrivi quanto hai speso.');
     stato.movimenti.push({ id: 'man-' + Date.now(), data: M.oggiISO(), importo: -Math.abs(v), descr: d.descr || d.cat, tipo: 'manuale', saldo: null, fonte: 'manuale', catManuale: d.cat, il: Date.now(), ord: 1e9 });
-    ultimaCat = d.cat; avviso('Spesa segnata.');
+    ultimaCat = d.cat; avviso('Spesa segnata.'); try { Uso.ok('segna-spesa'); } catch {}
   } else if (tipo === 'valore') {
     const v = numero(d.valore), k = f.dataset.chiave; stato.valoriData = stato.valoriData || {};
     if (v != null && v < 0) return avviso('Il valore non può essere negativo.');
@@ -1469,7 +1559,7 @@ document.addEventListener('submit', e => {
   }
   else if (tipo === 'calcolo') { stato.calcolo = { iniziale: numero(d.iniziale) || 0, mensile: numero(d.mensile) || 0, tasso: Math.min(30, Math.max(-10, numero(d.tasso) || 0)), anni: Math.min(60, Math.max(1, parseInt(d.anni) || 10)) }; }
   salva(); disegna();
-});
+}
 document.addEventListener('input', e => { if (e.target.matches('input[data-bud]')) { const v = e.target.value.trim() === '' ? null : numero(e.target.value); if (v != null || e.target.value.trim() === '') { scegliImporto(e.target.dataset.bud, v); totaliBudget(); } } else if (e.target.matches('[data-cerca]')) I.filtra(e.target); else if (e.target.matches('[data-pac]')) { scriviRisposta(stato, e.target.dataset.pac, e.target.value); salva(); } });
 window.addEventListener('hashchange', () => { I.chiudiLezione(); I.chiudiPiano(); modifica = null; dubbio = null; disegna(); window.scrollTo(0, 0); });
 // menu (barra in alto sul PC, in basso sul telefono)
@@ -1483,32 +1573,57 @@ document.addEventListener('toggle', e => {
   if (d.open) aperte.add(d.dataset.k); else aperte.delete(d.dataset.k);
 }, true);
 
-// ---------- schermata Novità: si apre da sola una volta quando cambia la versione ----------
+// ---------- Novità: niente finestra sopra la Home, solo un pallino su «Altro» finché non apri Altro → Novità ----------
 const CHIAVE_NOVITA = 'soldi.novita-vista'; // fuori dai dati: non finisce nella copia di sicurezza
-async function novitaAllAvvio() {
+function novitaNuova() {
   let vista = null;
-  try { vista = localStorage.getItem(CHIAVE_NOVITA); } catch { return; }
-  if (vista === VERSIONE) return;
-  const primaVolta = vista === null && !stato.movimenti.length && !stato.file.length;
-  try { localStorage.setItem(CHIAVE_NOVITA, VERSIONE); } catch {}
-  if (primaVolta || new URLSearchParams(location.search).has('condiviso')) return; // chi installa l'app la trova in Dati → Novità
-  let voci;
-  try { voci = ((await (await fetch('./novita.json')).json()).find(n => n.ver === VERSIONE) || {}).cosa; } catch { return; }
-  if (!voci || !voci.length) return;
-  const v = document.getElementById('novita-velo');
-  v.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-label="Novità"><h2>Novità · v${esc(VERSIONE)}</h2><ul>${voci.slice(0, 6).map(c => `<li>${esc(c)}</li>`).join('')}</ul><button class="pri grande" data-az="chiudi-novita">Ok, ho capito</button></div>`;
-  v.hidden = false;
-  v.querySelector('button').focus();
+  try { vista = localStorage.getItem(CHIAVE_NOVITA); } catch { return false; }
+  if (vista === VERSIONE) return false;
+  // chi apre Soldi per la prima volta non ha niente di «nuovo» da vedere
+  if (vista === null && !stato.movimenti.length && !stato.file.length) { try { localStorage.setItem(CHIAVE_NOVITA, VERSIONE); } catch {} return false; }
+  return true;
 }
-function chiudiNovita() { const v = document.getElementById('novita-velo'); if (v && !v.hidden) { v.hidden = true; v.innerHTML = ''; } }
-document.getElementById('novita-velo').addEventListener('click', e => { if (e.target.id === 'novita-velo') chiudiNovita(); });
-document.addEventListener('keydown', e => {
-  const v = document.getElementById('novita-velo');
-  if (!v || v.hidden) return;
-  if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); chiudiNovita(); }
-});
 
-document.getElementById('versione').textContent = 'v' + VERSIONE;
+// ---------- Primo avvio: mini-tutorial di 3 schede (con «Salta»), una volta sola. «Come funziona» in Altro lo riapre ----------
+const CHIAVE_TUTORIAL = 'soldi.tutorial-visto';
+const SCHEDE_T = [
+  ['💶', 'A cosa serve', 'Leggo l\'estratto di Trade Republic e ti dico quanto puoi spendere oggi.'],
+  ['📄', 'La cosa che fai di più', 'In Home vedi il numero del giorno. Il tasto arancione carica l\'estratto.'],
+  ['⋯', 'Dove trovi il resto', 'Fisse, Budget, Impara e il resto sono in «Altro». Lì c\'è anche «Come funziona».']
+];
+let schedaT = 0;
+function tutorial(i) {
+  schedaT = i; const s = SCHEDE_T[i];
+  document.getElementById('tutorial').hidden = false;
+  document.getElementById('t-ico').textContent = s[0];
+  document.getElementById('t-tit').textContent = s[1];
+  document.getElementById('t-txt').textContent = s[2];
+  document.getElementById('t-punti').innerHTML = SCHEDE_T.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('');
+  document.getElementById('t-avanti').textContent = i === SCHEDE_T.length - 1 ? 'Ho capito' : 'Avanti';
+  document.getElementById('t-salta').hidden = i === SCHEDE_T.length - 1;
+  try { Uso.schermata('tutorial-' + (i + 1)); } catch {}
+}
+function chiudiTutorial(saltato) {
+  document.getElementById('tutorial').hidden = true;
+  try { localStorage.setItem(CHIAVE_TUTORIAL, '1'); } catch {}
+  try { if (saltato) Uso.abbandono('tutorial'); else Uso.ok('tutorial'); } catch {}
+  ultimaVista = ''; disegna();
+}
+document.getElementById('t-avanti').addEventListener('click', () => { if (schedaT < SCHEDE_T.length - 1) tutorial(schedaT + 1); else chiudiTutorial(false); });
+document.getElementById('t-salta').addEventListener('click', () => chiudiTutorial(true));
+document.getElementById('aiuto').addEventListener('click', () => { try { Uso.tasto('aiuto'); } catch {} tutorial(0); });
+document.getElementById('toast-annulla').addEventListener('click', annullaUltimo);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('tutorial').hidden) chiudiTutorial(true); });
+function tutorialAllAvvio() {
+  let visto = false;
+  try { visto = localStorage.getItem(CHIAVE_TUTORIAL) === '1'; } catch {}
+  // non sopra la lettura di un estratto arrivato da «Condividi»
+  if (visto || new URLSearchParams(location.search).has('condiviso')) return;
+  tutorial(0);
+}
+
+// misura anonima (d03): solo nomi di schermate e tasti, mai cifre o testi; i conteggi restano sul telefono
+try { Uso.init({ app: 'soldi', versione: VERSIONE }); } catch {}
 disegna();
 
 // File arrivato dal menu "Condividi" di Android: lo prendo dalla memoria privata del telefono, lo leggo e lo cancello.
@@ -1534,6 +1649,6 @@ async function riceviCondivisi() {
   await importa(files);
 }
 riceviCondivisi();
-novitaAllAvvio();
+tutorialAllAvvio();
 prezziAllAvvio();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});

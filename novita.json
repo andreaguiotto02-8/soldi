@@ -1,5 +1,19 @@
 [
  {
+  "ver": "1.21.0",
+  "il": "2026-12-10",
+  "cosa": [
+   "Soldi è stata rifatta sul modello delle app famose: in basso ci sono sempre Home, Spese, Investimenti e Altro.",
+   "La Home mostra un numero grande (quanto puoi spendere oggi; fino al 28 dicembre quanto hai speso nel mese) e il tasto arancione «Carica estratto».",
+   "Spese è salita nella barra in basso. «Fisse» ora è una scheda dentro Spese (e resta anche in Altro).",
+   "Spostati: Stipendio, «I tuoi bonifici», «Prezzi dal tuo PC» e «Privacy» da Dati a Altro → Impostazioni. Le Novità sono in Altro → Novità.",
+   "Le cifre da controllare non sono più in Home: le trovi in «Da fare» → Controlla.",
+   "Nuovo: «Come funziona» (3 schede) al primo avvio e in Altro. Dopo ogni salvataggio compare «Annulla» per 5 secondi.",
+   "Le novità non si aprono più sopra la Home: c'è un pallino su «Altro».",
+   "Soldi conta solo quali schermate apri e quali tasti tocchi (mai cifre o nomi), per capire cosa migliorare. I conteggi restano sul telefono."
+  ]
+ },
+ {
   "ver": "1.20.0",
   "il": "2026-12-09",
   "cosa": [

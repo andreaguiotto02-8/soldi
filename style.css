@@ -422,3 +422,99 @@ a.blocco:active{background:var(--hover)}
 .estratto span{color:var(--mu)}
 .estratto b{text-align:right;font-variant-numeric:tabular-nums}
 .indietro{display:inline-block;margin:0 0 .5em;color:var(--bl);font-weight:700;text-decoration:none;padding:.5em 0}
+
+/* =====================================================================
+   v1.21.0 (10/12/2026) - MODELLO COMUNE (DESIGN.md §16, prototipo design-app)
+   Una barra in basso sempre uguale (anche sul PC), intestazione con «Indietro»,
+   Home con un numero grande + tessere, stati vuoti, mini-tutorial, misure minime.
+   ===================================================================== */
+body{font-size:16px;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+@media (min-width:901px){body{padding-bottom:calc(84px + env(safe-area-inset-bottom))}nav.barra{display:flex}}
+main{max-width:640px}
+header.testa{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:8px;min-height:56px;padding:calc(4px + env(safe-area-inset-top)) 8px 4px;background:var(--top);border-bottom:1px solid var(--line)}
+header.testa h1{flex:1;margin:0;font-size:22px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header.testa .ind{min-width:48px;min-height:48px;border:0;background:transparent;color:var(--mu);font-size:22px;border-radius:12px;padding:0}
+header.testa .ind[hidden]{display:none}
+header.testa #indietro{color:var(--tx)}
+header.testa .ind:active{background:var(--hover)}
+/* barra in basso: 4 voci, centrata anche sul PC */
+nav.barra{max-width:640px;margin:0 auto}
+nav.barra .tab{font-size:13px;letter-spacing:0;min-height:56px;flex:1 1 0}
+.pallino{position:absolute;top:6px;left:calc(50% + 10px);width:10px;height:10px;border-radius:50%;background:var(--ac);border:2px solid var(--top)}
+.riga-altro .pallino{position:static;display:inline-block;margin:0 6px;flex:none}
+/* tocco: risposta immediata (R18) */
+.tab:active,.tessera:active,.riga-altro:active,.btn:active,.schede-tab a:active{filter:brightness(1.35);transform:scale(.98)}
+/* Home */
+.cima{padding:8px 4px 4px}
+.cima .et{display:block;color:var(--mu);font-size:16px;font-weight:600}
+.cima .gran{font-size:2.6rem;margin:2px 0}
+.cima .sub{color:var(--mu);font-size:16px;margin:0 0 4px}
+.cima details.aiuto{margin:4px 0 0}
+.tessere-home{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+.tessera{min-height:104px;background:var(--pan);border:1px solid var(--line);border-radius:16px;color:var(--tx);display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;padding:12px 14px;font-size:17px;font-weight:700;text-align:left;text-decoration:none;cursor:pointer;min-width:0}
+.tessera .ico{font-size:24px;line-height:1}
+.tessera small{font-size:14px;font-weight:400;color:var(--mu);overflow-wrap:anywhere}
+.tessera.larga{grid-column:1/-1}
+.tessera.pri{background:var(--ac);border-color:var(--ac);color:var(--on-ac)}
+.tessera.pri small{color:#ffe3d6}
+/* stato vuoto: perché + cosa fare + tasto */
+.vuoto{text-align:center;padding:28px 8px}
+.vuoto .ico{font-size:44px;line-height:1.2}
+.vuoto .frase{font-size:18px;font-weight:700;margin:10px 0 2px}
+.vuoto .cosa{color:var(--mu);margin:0 0 16px}
+.vuoto .btn.grande{max-width:420px;margin-left:auto;margin-right:auto}
+.vuoto details.aiuto{text-align:left;max-width:420px;margin:10px auto}
+.frase-vuota{font-weight:700}
+/* Altro: righe grandi, in ordine fisso */
+.righe-altro{display:grid;gap:8px}
+.riga-altro{display:flex;align-items:center;gap:8px;width:100%;min-height:60px;padding:8px 14px;background:var(--pan);border:1px solid var(--line);border-radius:14px;color:var(--tx);text-decoration:none;text-align:left;font:inherit;cursor:pointer;margin:0}
+.riga-altro>span{flex:1;display:grid;min-width:0}
+.riga-altro b{font-size:17px}
+.riga-altro small{color:var(--mu);font-size:14px}
+.riga-altro .freccia{font-style:normal;color:var(--mu);font-size:22px}
+.riga-altro .num{position:static;font-size:13px;line-height:22px;min-width:22px}
+.versione-piede{margin:18px 0 6px;font-size:13px}
+/* Spese: due schede (Del mese · Fisse) */
+.schede-tab{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:0 0 12px;background:var(--pan2);border:1px solid var(--line);border-radius:12px}
+.schede-tab a{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:9px;color:var(--mu);font-weight:700;text-decoration:none}
+.schede-tab a[aria-selected="true"]{background:var(--btn);color:var(--tx)}
+/* mini-tutorial (3 schede) */
+.vela{position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:flex-end;justify-content:center;z-index:70}
+.vela[hidden]{display:none}
+.vela .fg{width:100%;max-width:440px;background:var(--pan);border:1px solid var(--line);border-radius:20px 20px 0 0;padding:24px 16px calc(16px + env(safe-area-inset-bottom));text-align:center}
+.vela .fg .ico{font-size:56px;line-height:1.2}
+.vela .fg h2{font-size:24px;margin:8px 0}
+.vela .fg p{color:var(--mu);margin:0 0 18px}
+.punti-t{display:flex;gap:8px;justify-content:center;margin:0 0 14px}
+.punti-t i{width:8px;height:8px;border-radius:50%;background:var(--line)}
+.punti-t i.on{background:var(--ac)}
+.vela .fg .btn{margin:8px 0 0}
+.vela .fg .btn[hidden]{display:none}
+/* conferma in basso con «Annulla» */
+.toast{display:flex;align-items:center;justify-content:space-between;gap:10px;width:calc(100% - 24px);max-width:420px;bottom:calc(var(--barra-h) + 16px + env(safe-area-inset-bottom));font-size:15px;padding:4px 8px 4px 14px;min-height:52px}
+@media (min-width:901px){.toast{bottom:calc(var(--barra-h) + 16px)}}
+.toast[hidden]{display:none}
+.toast-annulla{background:transparent;border:0;color:var(--ac);font-weight:700;min-height:48px;min-width:48px;padding:0 10px}
+.toast-annulla[hidden]{display:none}
+/* misure minime: tocco >= 48 px (R8) */
+.mini,.btn.piccolo{min-height:48px;min-width:48px;padding:0 .8em;font-size:14px;margin:4px 0 4px 6px}
+.movimenti select,.scegli-mese select,select{min-height:48px}
+details.aiuto summary{min-height:48px}
+.link{display:inline-flex;align-items:center;min-height:48px}
+.barra-cat{min-height:48px}
+.btn,label.btn,a.btn{min-height:48px}
+.btn.pri{min-height:52px}
+.form .pac-fondi label{min-height:48px}
+.form .btn,.scelte .btn{margin:0}
+.da-fare li{min-height:48px}
+/* testo secondario mai sotto 13 px (R9) */
+.nota,.movimenti small,.posizioni small,.tessere small,.barra-cat small,td small,.leggenda,.g-tip,.periodo-dati small,.controllo>small,.casella small,table,.estratto,.form label,.segno,.punti li{font-size:max(13px,.82em)}
+.g-asse{font-size:13px}
+.num{font-size:13px;line-height:20px;min-width:20px}
+details.aiuto,.piccolo,.privacy,.avvertenza{font-size:max(14px,.92em)}
+/* niente scorrimento orizzontale a 390 px (R17) */
+main{overflow-x:hidden}
+pre.domanda{overflow-wrap:anywhere}
+.scelte{gap:8px}
+main small{font-size:max(13px,.82em)}
+pre.domanda{font-size:max(13px,.85em)}

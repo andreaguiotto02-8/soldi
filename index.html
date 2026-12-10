@@ -16,17 +16,22 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
-  <span class="logo">Soldi</span>
-  <span id="versione" class="versione"></span>
-  <nav id="menu-pc" aria-label="Sezioni"></nav>
+<header class="testa" id="testa">
+  <button class="ind" id="indietro" aria-label="Indietro" hidden>←</button>
+  <h1 id="titolo">Home</h1>
+  <button class="ind" id="aiuto" aria-label="Come funziona">?</button>
 </header>
-<div id="banner-finti" class="banner" hidden>Dati <b>FINTI</b>, inventati per provare. <a href="#dati">Carica il tuo estratto conto</a></div>
+<div id="banner-finti" class="banner" hidden>Dati <b>FINTI</b>, inventati per provare. <a href="#dati">Carica il tuo estratto</a></div>
 <main id="principale"><p class="scheda">Caricamento…</p></main>
-<div id="toast" class="toast" role="status" hidden></div>
+<div id="toast" class="toast" role="status" hidden><span id="toast-t"></span><button id="toast-annulla" class="toast-annulla" hidden>Annulla</button></div>
 <div id="conferma" class="conferma" hidden></div>
-<div id="novita-velo" class="velo" hidden></div>
+<div id="tutorial" class="vela" hidden><div class="fg" role="dialog" aria-modal="true" aria-label="Come funziona">
+  <div class="ico" id="t-ico"></div><h2 id="t-tit"></h2><p id="t-txt"></p>
+  <div class="punti-t" id="t-punti"></div>
+  <button class="btn pri grande" id="t-avanti">Avanti</button><button class="btn grande" id="t-salta">Salta</button>
+</div></div>
 <nav class="barra" id="menu-tel" aria-label="Sezioni"></nav>
+<script src="uso.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

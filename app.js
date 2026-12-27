@@ -19,7 +19,7 @@ import * as TI from './titoli.js';
 import { controllaTutto, periodiPerFonte } from './cifre.js';
 import * as FI from './fisse.js';
 
-export const VERSIONE = '1.22.0';
+export const VERSIONE = '1.23.0';
 // solo per le prove: riaccende le vecchie domande sui negozi (nell'app vera sono spente)
 if (new URLSearchParams(location.search).has('chiedi')) M.OPZIONI.chiediNegozi = true;
 // solo per le prove: spegne il taglio del 1/11/2026 (le prove usano estratti finti del 2025)
@@ -242,6 +242,12 @@ const rigaSaldoIniz = () => {
   return s && s.valore != null ? `Saldo al 1° novembre 2026 (ore 00:00): <b>${euro(s.valore)}</b> — ${esc(s.come)}.` : `Saldo al 1° novembre 2026: non ricavabile — ${esc(s && s.come || '')}.`;
 };
 // Le cose da guardare (cifre dubbie, addebiti in arrivo, domande…): [pagina, testo, azione].
+function bloccoEstratto() {
+  const pe = A && A.fineDati ? M.promemoriaEstratto(A.fineDati, A.oggi) : null;
+  if (!pe) return '';
+  return `<a class="blocco-tocca" href="#dati" data-da="oggi"><span class="et">Promemoria</span>
+    <b>${esc(pe.testo)}</b><small>Condividi il file da Trade Republic a Soldi, oppure tocca qui.</small>${FRECCIA}</a>`;
+}
 function coseDaControllare() {
   const v = [];
   const nd = esitoCifre.domande.filter(x => !cifreDopo.has(x.id)).length;
@@ -369,7 +375,7 @@ function pNascosti() {
 const nonCapiteTutte = () => stato.file.flatMap(f => f.nonCapite || []);
 function pOggi() {
   if (!stato.movimenti.length) return benvenuto();
-  return numeroOggi() + tessereHome() + bloccoControllare();
+  return numeroOggi() + tessereHome() + bloccoEstratto() + bloccoControllare();
 }
 const segnaSpesa = () => `<form data-form="spesa" class="form">
       <label>Ho speso (€)<input name="importo" inputmode="decimal" required placeholder="12,50"></label>

@@ -1,5 +1,13 @@
 [
  {
+  "ver": "1.23.0",
+  "il": "2026-12-27",
+  "cosa": [
+   "Nuovo promemoria in Home: se i dati sono fermi da più di 35 giorni compare «Dati fermi al …: carica l'estratto». Dal 2 del mese, se manca l'estratto del mese scorso, compare «Carica l'estratto di …». Sparisce da solo appena lo carichi.",
+   "È solo un promemoria: Soldi non entra mai nella banca."
+  ]
+ },
+ {
   "ver": "1.22.0",
   "il": "2026-12-10",
   "cosa": [

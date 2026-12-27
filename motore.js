@@ -607,6 +607,18 @@ export function analizza(stato, oggi = oggiISO()) {
     scadenze, fisseDaPagare, perGiorno, liberi, spesoOggi, spesoCiclo, mesiCompleti, entrateNote, domande: domande(reali), oggi, inizioArchivio: archivio.length ? archivio[0].data : null };
 }
 
+// Promemoria estratto (solo un promemoria, nessun accesso alla banca). Restituisce { testo } oppure null.
+//  - dati fermi da piu di 35 giorni: «Dati fermi al <data>: carica l'estratto»
+//  - dal 2 del mese, se mancano gli ultimi giorni del mese scorso: «Carica l'estratto di <mese>»
+// Sparisce da solo appena l'estratto e' caricato (si guarda l'ultima data letta).
+export function promemoriaEstratto(fineDati, oggi) {
+  if (!fineDati || !oggi) return null;
+  if (giorniTra(fineDati, oggi) > 35) return { testo: `Dati fermi al ${dataBreve(fineDati)}: carica l'estratto` };
+  const ultimoScorso = piuGiorni(oggi.slice(0, 8) + '01', -1);
+  if (Number(oggi.slice(8, 10)) >= 2 && fineDati < piuGiorni(ultimoScorso, -3))
+    return { testo: `Carica l'estratto di ${nomeMese(ultimoScorso.slice(0, 7)).split(' ')[0].toLowerCase()}` };
+  return null;
+}
 // ---------- avvisi di oggi ----------
 export function avvisiDiOggi(A, stato) {
   const out = [], oggi = A.oggi;

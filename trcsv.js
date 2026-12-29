@@ -179,7 +179,9 @@ export function leggiTradeRepublic(righe) {
 // ---------- categorie dal tipo di negozio (mcc) ----------
 const MCC = {
   'Spesa alimentare': [5411, 5422, 5441, 5451, 5462, 5499],
-  'Trasporti': [4111, 4112, 4121, 4131, 4784, 5541, 5542, 7523, 7538],
+  'Carburante': [5541, 5542, 5983],
+  'Vizi': [5993],
+  'Trasporti': [4111, 4112, 4121, 4131, 4784, 7523, 7538],
   'Ristoranti e bar': [5812, 5813, 5814],
   'Abbigliamento': [5611, 5621, 5631, 5641, 5651, 5655, 5661, 5691, 5699],
   'Sport': [5941, 7941, 7997],

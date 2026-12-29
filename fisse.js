@@ -18,7 +18,7 @@ const CADENZE = [
   { id: 'anno', nome: 'ogni anno', da: 340, a: 390, anno: 1, mesi: 12, min: 2 }
 ];
 
-const QUOTIDIANE = new Set(['Spesa alimentare', 'Ristoranti e bar', 'Trasporti', 'Salute', 'Acquisti', 'Abbigliamento', 'Cura personale']);
+const QUOTIDIANE = new Set(['Spesa alimentare', 'Ristoranti e bar', 'Carburante', 'Vizi', 'Trasporti', 'Salute', 'Acquisti', 'Abbigliamento', 'Cura personale']);
 
 // Parole che non dicono chi è il negozio.
 const RUMORE = new Set(['pagamento', 'payment', 'pos', 'carta', 'card', 'via', 'bonifico', 'bonifici', 'sepa', 'entrata', 'uscita', 'from', 'incoming', 'outgoing',

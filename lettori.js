@@ -47,6 +47,7 @@ const RX_INIZIO_DATA = /^(\d{1,2})\.?\s*(gen|feb|mar|apr|mag|giu|lug|ago|set|ott
 const RX_IMPORTO = /^[-−–—‐-‒﹣－+]?\s*€?\s*[\d.,']*\d[.,]\d{2}\s*(€|EUR)?$/i;
 
 import { eCSVTradeRepublic, leggiTradeRepublic } from './trcsv.js';
+import { eCSVPayPal, leggiPayPal } from './paypal.js';
 
 // ---------- CSV ----------
 function dividiCSV(testo) {
@@ -84,6 +85,7 @@ export function leggiCSV(testo) {
   const righe = dividiCSV(testo);
   if (righe.length < 2) throw new Error('Il file CSV sembra vuoto.');
   if (eCSVTradeRepublic(righe[0].map(c => c.trim().toLowerCase()))) return leggiTradeRepublic(righe);
+  if (eCSVPayPal(righe[0])) return leggiPayPal(righe, leggiImporto);
   let idxIntest = -1, mappa = null;
   for (let r = 0; r < Math.min(10, righe.length); r++) {
     const intest = righe[r].map(c => c.trim().toLowerCase().replace(/\s+/g, ' '));
@@ -402,6 +404,8 @@ function ipotesi(celle, col, amountCols) {
 export async function leggiPDF(buffer, opz = {}) {
   const righe = await righePDF(buffer, opz);
   if (!righe.length) throw new Error('Il PDF non contiene testo leggibile (forse è una foto o una scansione).');
+  const inizioTesto = righe.slice(0, 60).map(r => r.celle.map(c => c.s).join(' ')).join(' ');
+  if (/paypal/i.test(inizioTesto) && !/trade\s*republic/i.test(righe.map(r => r.celle.map(c => c.s).join(' ')).join(' '))) throw new ErroreLettura('è il PDF di PayPal, che non so leggere: da PayPal scarica lo stesso periodo in formato CSV.', 'paypal');
   const { anno: annoDoc, inizio: inizioDoc, fine: fineDoc } = periodoDelDocumento(righe);
   const panoramica = leggiPanoramica(righe);
   let col = null, inTabella = false, corrente = null, ultimaY = null, ultimaPag = null;
@@ -524,9 +528,9 @@ export async function leggiFile(file, opz = {}) {
   const out = grezzi.map((g, i) => {
     const base = [g.data, g.importo == null ? '?' : g.importo.toFixed(2), (g.descr || '').toLowerCase().replace(/\s+/g, ' '), g.saldo == null ? '' : g.saldo.toFixed(2)].join('|');
     const n = (visti.get(base) || 0) + 1; visti.set(base, n);
-    const { dubbioLettura, idTR, ...resto } = g;
+    const { dubbioLettura, idTR, idPP, ...resto } = g;
     if (!resto.dubbio && resto.importo != null && Math.abs(resto.importo) > SOGLIA_IMPORTO) resto.dubbio = `importo troppo grande (${virg(Math.abs(resto.importo))} €): da controllare, non lo sommo`;
-    return { ...resto, id: idTR ? 'tr-' + idTR : hash(base + '#' + n), ord: i, fonte: pdf ? 'pdf' : 'csv' };
+    return { ...resto, id: idPP ? 'pp-' + idPP : idTR ? 'tr-' + idTR : hash(base + '#' + n), ord: i, fonte: idPP ? 'paypal' : pdf ? 'pdf' : 'csv' };
   });
   out.info = grezzi.info || { scartate: [], avvisi: [], verificato: false, saldoFinale: null };
   return out;

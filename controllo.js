@@ -12,6 +12,10 @@ const testoDi = m => ((m.tipo || '') + ' ' + (m.descr || '')).toLowerCase();
 // giaSalvati: movimenti caricati prima (per trovare righe entrate due volte da file diversi).
 export function controllaCifre(righe, info = {}, giaSalvati = [], oggi = oggiISO()) {
   if (info.trcsv) return controllaCSV(righe, info, oggi);
+  if (info.paypal) { // ogni riga ha il suo codice: restano da guardare solo quelle non lette
+    const male = (info.scartate || []).map(x => ({ data: x.data, descr: nomeBello(x.descr), importo: x.importo, motivo: x.motivo }));
+    return { stato: male.length ? 'guarda' : 'ok', righe: male.slice(0, 40), nRighe: male.length, voci: [{ nome: 'PayPal', esito: male.length ? 'guarda' : 'ok', testo: male.length ? `${male.length} righe da guardare.` : 'Ogni operazione ha il suo codice: nessuna contata due volte.' }] };
+  }
   const voci = [], segnate = new Map();
   const segna = (m, motivo) => { const v = segnate.get(m) || []; v.push(motivo); segnate.set(m, v); };
   const voce = (nome, esito, testo) => voci.push({ nome, esito, testo });

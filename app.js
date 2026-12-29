@@ -14,19 +14,19 @@ import { totaliPerConsigli, testoDomanda, chiediAClaude, rispostaInHtml } from '
 import * as I from './impara.js';
 import { leggiPiano, scriviRisposta } from './pac.js';
 import * as BU from './budget.js';
+import { delDatore } from './stipendio.js';
 import * as PR from './prezzi.js';
 import * as TI from './titoli.js';
 import { controllaTutto, periodiPerFonte } from './cifre.js';
 import * as FI from './fisse.js';
+import * as GR from './grosse.js';
 
-export const VERSIONE = '1.23.0';
-// solo per le prove: riaccende le vecchie domande sui negozi (nell'app vera sono spente)
-if (new URLSearchParams(location.search).has('chiedi')) M.OPZIONI.chiediNegozi = true;
+export const VERSIONE = '1.24.0';
 // solo per le prove: spegne il taglio del 1/11/2026 (le prove usano estratti finti del 2025)
 if (new URLSearchParams(location.search).has('tutto')) M.OPZIONI.inizioDati = '0000-00-00';
-// Prima di ANALISI_DAL l'app raccoglie e ordina i dati senza chiedere nulla e senza giudizi (decisione di Otto, 9/12/2026).
-const analisi = () => M.analisiAttiva(A.oggi);
-const RACCOLTA = `<p><b>Sto raccogliendo i tuoi dati.</b></p><p class="piccolo">L'analisi vera (abitudini di spesa, budget, avvisi, piano) parte da fine dicembre 2026, quando c'è lo stipendio e un mese pulito. Fino ad allora l'estratto conto resta qui come archivio e non ti chiedo niente.</p>`;
+// Finché non c'è un estratto che copre tutto dicembre 2026 l'app raccoglie e ordina i dati senza giudizi (decisione di Otto, 29/12/2026).
+const analisi = () => M.analisiAttiva(stato);
+const RACCOLTA = `<p><b>Si parte con l'estratto di dicembre.</b></p><p class="piccolo">Quando arriva lo stipendio, a inizio gennaio, carica l'estratto dal 1° dicembre a quel giorno: segno le spese di dicembre e preparo il budget di gennaio. Quello che c'è già resta come archivio.</p>`;
 const LETTORE = 3; // versione del lettore: i movimenti letti da versioni precedenti vengono sostituiti quando si ricarica lo stesso periodo
 const CHIAVE = 'soldi.dati.v1';
 const CHIAVE_CLAUDE = 'soldi.chiave-claude'; // separata dai dati: non finisce mai nella copia di sicurezza
@@ -39,7 +39,7 @@ const AVVERTENZA = 'Queste sono informazioni e calcoli fatti sui tuoi dati, non 
 // ---------- stato ----------
 function vuoto() { return { movimenti: [], file: [], regole: {}, regoleEntrate: {}, mieCategorie: [], mieEntrate: [], note: {}, impostazioni: {}, obiettivi: [], valori: {}, saldoManuale: null, demo: false }; }
 // le risposte date da Otto restano anche quando si ricomincia da capo (valgono per sempre per quel nome)
-const vuotoConRisposte = s => { const r = s.regolePrima || s; return Object.assign(vuoto(), { regole: { ...r.regole }, regoleEntrate: { ...r.regoleEntrate }, mieCategorie: [...(s.mieCategorie || [])], mieEntrate: [...(s.mieEntrate || [])], note: { ...(s.note || {}) }, ...(s.budget ? { budget: s.budget } : {}), ...(s.impara ? { impara: s.impara } : {}), ...(s.pac ? { pac: s.pac } : {}) }); };
+const vuotoConRisposte = s => { const r = s.regolePrima || s; return Object.assign(vuoto(), { regole: { ...r.regole }, regoleEntrate: { ...r.regoleEntrate }, mieCategorie: [...(s.mieCategorie || [])], mieEntrate: [...(s.mieEntrate || [])], note: { ...(s.note || {}) }, ...(s.budget ? { budget: s.budget } : {}), ...(s.impara ? { impara: s.impara } : {}), ...(s.pac ? { pac: s.pac } : {}), ...(s.grosse ? { grosse: s.grosse } : {}), ...(s.grosseSi ? { grosseSi: s.grosseSi } : {}), ...(s.grosseChieste ? { grosseChieste: s.grosseChieste } : {}), ...(s.rispostePayPal ? { rispostePayPal: s.rispostePayPal } : {}) }); };
 const categorieSpesa = () => [...M.CATEGORIE, ...(stato.mieCategorie || [])];
 const notaDi = m => (stato.note || {})[M.versoDi(m) + '|' + M.chiaveEsercente(m.descr)] || '';
 let stato = carica();
@@ -109,8 +109,8 @@ const SEZIONI = [
 // «Fisse» è una scheda dentro Spese: la voce Spese resta accesa
 const SOTTO = { fisse: 'spese', fissa: 'spese' };
 // pagine secondarie: freccia «Indietro» in alto a sinistra, che porta qui
-const GENITORE = { budget: 'altro', impara: 'altro', domande: 'altro', obiettivi: 'altro', archivio: 'altro', dati: 'altro', impostazioni: 'altro', novita: 'altro', nascosti: 'altro', cifre: 'oggi', spendere: 'oggi', controlla: 'oggi', fissa: 'fisse' };
-const TITOLI = { oggi: 'Home', spese: 'Spese', fisse: 'Spese fisse', investimenti: 'Investimenti', altro: 'Altro', budget: 'Budget', impara: 'Impara', domande: 'Domande', obiettivi: 'Obiettivi', archivio: 'Archivio', dati: 'Dati', impostazioni: 'Impostazioni', novita: 'Novità', cifre: 'Da controllare', spendere: 'Quanto posso spendere', controlla: 'Da controllare', fissa: 'Spesa fissa', nascosti: 'Titoli nascosti' };
+const GENITORE = { budget: 'altro', impara: 'altro', domande: 'altro', obiettivi: 'altro', archivio: 'altro', dati: 'altro', impostazioni: 'altro', novita: 'altro', nascosti: 'altro', grosse: 'altro', doppie: 'oggi', cifre: 'oggi', spendere: 'oggi', controlla: 'oggi', fissa: 'fisse' };
+const TITOLI = { oggi: 'Home', spese: 'Spese', fisse: 'Spese fisse', investimenti: 'Investimenti', altro: 'Altro', budget: 'Budget', impara: 'Impara', domande: 'Domande', obiettivi: 'Obiettivi', archivio: 'Archivio', dati: 'Dati', impostazioni: 'Impostazioni', novita: 'Novità', cifre: 'Da controllare', spendere: 'Quanto posso spendere', controlla: 'Da controllare', fissa: 'Spesa fissa', nascosti: 'Titoli nascosti', grosse: 'Spese grosse', doppie: 'È la stessa spesa?' };
 // Arrivati toccando un blocco della Home (Investimenti, Fisse…): in alto c'è «Indietro» che riporta alla Home.
 let tornaA = null; // { da, a }
 const genitoreDi = v => GENITORE[v] || (tornaA && tornaA.a === v ? tornaA.da : null);
@@ -126,7 +126,7 @@ function disegnaMenu(v) {
 let ultimaVista = '';
 export function disegna() {
   const pagine = { fisse: pFisse, budget: pBudget, impara: pImpara, oggi: pOggi, spese: pSpese, domande: pDomande, investimenti: pInvestimenti, obiettivi: pObiettivi, archivio: pArchivio, dati: pDati, altro: pAltro, impostazioni: pImpostazioni, novita: pNovita, cifre: pCifre,
-    spendere: pSpendere, controlla: pControlla, fissa: pFissa, nascosti: pNascosti };
+    spendere: pSpendere, controlla: pControlla, fissa: pFissa, nascosti: pNascosti, grosse: pGrosse, doppie: pDoppie };
   const v = pagine[vista()] ? vista() : 'oggi';
   if (v === 'novita') { try { localStorage.setItem(CHIAVE_NOVITA, VERSIONE); } catch {} }
   controllaDati();
@@ -165,9 +165,12 @@ function comeScaricare() {
   return `<details class="aiuto"><summary>Come scarico l'estratto?</summary>
     <ol><li>In Trade Republic tocca il tuo <b>profilo</b>.</li>
     <li>Apri <b>Estratti conto</b> → <b>Esportazione operazioni</b>.</li>
-    <li>Scegli <b>tutte le operazioni</b> e crea il file.</li>
+    <li>Scegli il periodo: dal <b>1° del mese scorso</b> al giorno dello <b>stipendio</b>.</li>
     <li>Torna qui e tocca <b>Carica estratto</b>. Va bene anche <b>Condividi → Soldi</b>.</li></ol>
-    <p class="nota">Ricaricare lo stesso file non crea doppioni.</p></details>
+    <p class="nota">Tengo le spese dei mesi finiti; dei primi giorni del mese nuovo solo lo stipendio. I giorni ripetuti non contano due volte.</p></details>
+    <details class="aiuto"><summary>E PayPal?</summary>
+    <ol><li>Apri <b>paypal.com</b> dal browser ed entra.</li><li>Vai in <b>Attività</b> e scegli <b>Scarica</b> (rapporto attività).</li><li>Stesso periodo, tutte le operazioni, formato <b>CSV</b>.</li><li>Quando è pronto scaricalo e caricalo qui, anche insieme all'altro file.</li></ol>
+    <p class="nota">Le spese che ci sono anche su Trade Republic le conto una volta sola.</p></details>
     <details class="aiuto"><summary>Non trovo «Esportazione operazioni»</summary>
     <p>Va bene anche l'<b>estratto conto</b> in PDF: condividilo con Soldi o caricalo qui. È un po' meno preciso.</p></details>`;
 }
@@ -223,7 +226,7 @@ function numeroOggi() {
   const r = A.mesi.filter(x => x.spese > 0).pop();
   return `<a class="cima tocca" href="#spendere" data-da="oggi"><span class="et">${r ? 'Speso a ' + nomeMese(r.mese).split(' ')[0].toLowerCase() : 'Speso questo mese'}</span>
     <p class="gran">${r ? grande(r.spese) : '—'}</p>
-    <p class="sub">«Posso spendere oggi» parte dal 28 dicembre. Tocca per il dettaglio.</p>${FRECCIA}</a>`;
+    <p class="sub">«Posso spendere oggi» parte con l'estratto di dicembre.</p>${FRECCIA}</a>`;
 }
 function tessereHome() {
   const r = A.mesi.filter(x => x.spese > 0).pop();
@@ -239,19 +242,28 @@ function tessereHome() {
 // Saldo del conto alle 00:00 del 1/11/2026 (punto di partenza del saldo) e come è stato ricavato, in una riga.
 const rigaSaldoIniz = () => {
   const s = A.saldoIniz;
-  return s && s.valore != null ? `Saldo al 1° novembre 2026 (ore 00:00): <b>${euro(s.valore)}</b> — ${esc(s.come)}.` : `Saldo al 1° novembre 2026: non ricavabile — ${esc(s && s.come || '')}.`;
+  return s && s.valore != null ? `Saldo al ${M.INIZIO_TESTO} (ore 00:00): <b>${euro(s.valore)}</b> — ${esc(s.come)}.` : `Saldo al ${M.INIZIO_TESTO}: non ricavabile — ${esc(s && s.come || '')}.`;
 };
 // Le cose da guardare (cifre dubbie, addebiti in arrivo, domande…): [pagina, testo, azione].
 function bloccoEstratto() {
   const pe = A && A.fineDati ? M.promemoriaEstratto(A.fineDati, A.oggi) : null;
   if (!pe) return '';
   return `<a class="blocco-tocca" href="#dati" data-da="oggi"><span class="et">Promemoria</span>
-    <b>${esc(pe.testo)}</b><small>Condividi il file da Trade Republic a Soldi, oppure tocca qui.</small>${FRECCIA}</a>`;
+    <b>${esc(pe.testo)}</b><small>${pe.nuovo ? 'Dal 1° del mese scorso al giorno dello stipendio. Se usi PayPal, anche il suo file CSV.' : 'Condividi il file da Trade Republic a Soldi, oppure tocca qui.'}</small>${FRECCIA}</a>`;
 }
 function coseDaControllare() {
   const v = [];
   const nd = esitoCifre.domande.filter(x => !cifreDopo.has(x.id)).length;
   if (nd) v.push(['cifre', nd === 1 ? '1 cifra da controllare' : nd + ' cifre da controllare', 'Controlla']);
+  if (A.doppie.length) v.push(['doppie', A.doppie.length === 1 ? '1 spesa forse doppia' : A.doppie.length + ' spese forse doppie', 'Rispondi']);
+  if (analisi() && !stato.demo) {
+    const daMettere = A.movs.filter(m => m.gruppo === 'spesa' && m.cat === M.DA_CONTROLLARE).length;
+    if (daMettere && !A.domande.length) v.push(['spese', daMettere === 1 ? '1 spesa senza categoria' : daMettere + ' spese senza categoria', 'Scegli la categoria']);
+    // soldi andati su PayPal senza il suo file: non si sa cosa si è comprato e la spesa non viene contata
+    const alBuio = A.movs.filter(m => m.importo < 0 && m.fonte !== 'paypal' && m.gruppo === 'trasferimento' && /paypal/i.test(m.descr) && !A.pagate.has(m.id));
+    if (alBuio.length) v.push(['dati', `${euro(alBuio.reduce((s, m) => s - m.importo, 0))} pagati con PayPal: non so per cosa`, 'Carica il file di PayPal']);
+    if (A.grosse.forse.length || A.grosse.domanda) v.push(['grosse', '1 domanda sulle spese grosse', 'Rispondi']);
+  }
   const arrivo = FI.avvisiFisse(fisseR(), A.oggi)[0];
   if (arrivo) v.push(['fisse', `${arrivo.nome} ${euro(arrivo.importo)} ${arrivo.tra === 0 ? 'oggi' : arrivo.tra === 1 ? 'domani' : 'tra ' + arrivo.tra + ' giorni'}`, 'Guarda']);
   const nv = stato.movimenti.filter(m => (m.fonte === 'pdf' || m.fonte === 'csv') && (m.lv || 0) < LETTORE).length;
@@ -302,16 +314,17 @@ function pSpendere() {
   if (analisi() && A.saldo != null) {
     testa = scheda('', `<span class="et">Posso spendere oggi</span><p class="gran ${A.liberi < 0 ? 'rosso' : ''}">${grande(A.perGiorno)}</p>
       <div class="conto">${riga('Sul conto', euro(A.saldo))}
-        ${A.saldoIniz && A.saldoIniz.valore != null ? riga('Partenza: saldo al 1° novembre', euro(A.saldoIniz.valore)) : ''}
+        ${A.saldoIniz && A.saldoIniz.valore != null ? riga('Partenza: saldo al 1° dicembre', euro(A.saldoIniz.valore)) : ''}
         <div class="nota">${esc(A.saldoNota)}</div>
         ${riga('− spese fisse in arrivo', euro(A.fisseDaPagare))}
         ${riga('− risparmio ancora da mettere da parte', euro(A.risparmioMancante))}
+        ${A.grosse.daTenere ? riga('− messi via per le spese grosse', euro(A.grosse.daTenere)) : ''}
         ${riga('= liberi da spendere', euro(A.liberi), 'totale')}
         ${riga(`÷ ${A.giorniRimasti} ${A.giorniRimasti === 1 ? 'giorno' : 'giorni'}`, euro(A.perGiorno) + ' al giorno')}</div>${formSaldo()}`, 'blocco');
   } else if (analisi()) {
     testa = scheda('', `<span class="et">Posso spendere oggi</span><p class="gran">—</p><p class="piccolo">Scrivi quanto hai sul conto e lo calcolo.</p>${formSaldo()}`, 'blocco');
   } else {
-    testa = scheda('', `<span class="et">Speso a ${esc(nomeM.split(' ')[0].toLowerCase())}</span><p class="gran">${grande(totS)}</p><p class="piccolo">«Posso spendere oggi» parte dal 28 dicembre: per ora ti mostro solo i fatti del mese.</p>`, 'blocco');
+    testa = scheda('', `<span class="et">Speso a ${esc(nomeM.split(' ')[0].toLowerCase())}</span><p class="gran">${grande(totS)}</p><p class="piccolo">«Posso spendere oggi» parte con l'estratto di dicembre: per ora ti mostro solo i fatti del mese.</p>`, 'blocco');
   }
   const elE = entrate.length ? `<ul class="movimenti">${entrate.slice(-8).reverse().map(m => `<li><div><b>${esc(M.nomeBello(m.descr))}</b><small>${dataBreve(m.data)} · ${esc(m.cat)}</small></div><span class="verde">+${euro(m.importo)}</span></li>`).join('')}</ul>` : '<p class="piccolo">Nessuna entrata letta in questo mese.</p>';
   const schedaE = scheda(`Entrate di ${esc(nomeM)}`, `<p class="numerone verde">${euro(totE)}</p>${elE}`);
@@ -324,7 +337,7 @@ function pSpendere() {
     schedaB = scheda('Budget per voce', righe.length ? `<ul class="budget-mini">${righe.map(x => `<li><div class="riga"><span>${esc(x.nome)}</span><b>${euro(x.speso)}${x.budget > 0 ? ' di ' + euro(x.budget) : ''}</b></div>${x.budget > 0 ? barra(x) : ''}</li>`).join('')}</ul><a class="link" href="#budget">Cambia il budget →</a>` : '<p class="piccolo">Nessun budget scelto.</p><a class="link" href="#budget">Scegli il budget →</a>');
   } else {
     const l = [...perCat.entries()].sort((a, b) => b[1] - a[1]);
-    schedaB = scheda(`Spese di ${esc(nomeM)} per voce`, l.length ? l.map(([c, v]) => riga(esc(c), euro(v))).join('') + '<p class="nota">Il budget per voce parte dal 28 dicembre.</p>' : '<p class="piccolo">Nessuna spesa letta.</p>');
+    schedaB = scheda(`Spese di ${esc(nomeM)} per voce`, l.length ? l.map(([c, v]) => riga(esc(c), euro(v))).join('') + '<p class="nota">Il budget per voce parte con l\'estratto di dicembre.</p>' : '<p class="piccolo">Nessuna spesa letta.</p>');
   }
   return testa + schedaE + schedaF + schedaB;
 }
@@ -343,18 +356,69 @@ function pAltro() {
     ['novita', 'Novità', nuove ? 'c\'è una versione nuova' : 'cosa è cambiato', nuove ? '<i class="pallino" aria-label="nuovo"></i>' : ''],
     ['impostazioni', 'Impostazioni', 'stipendio, il tuo nome, privacy'],
     ['fisse', 'Fisse', 'pagamenti che tornano ogni mese'],
-    ['budget', 'Budget', analisi() ? 'quanto spendere per ogni cosa' : 'parte a fine dicembre'],
+    ['budget', 'Budget', analisi() ? 'quanto spendere per ogni cosa' : 'parte con l\'estratto di dicembre'],
     ['impara', 'Impara', 'lezioni brevi sui soldi'],
     ['domande', 'Domande', n ? (n === 1 ? '1 da rispondere' : n + ' da rispondere') : 'nessuna in attesa', n ? `<i class="num">${n > 99 ? '99+' : n}</i>` : ''],
     ['obiettivi', 'Obiettivi', 'quanto mettere da parte'],
-    ['archivio', 'Archivio', 'movimenti prima di novembre 2026'],
+    ['grosse', 'Spese grosse', A.grosse.quota ? euro(A.grosse.quota) + ' da mettere via questo mese' : 'assicurazione, bollo, bollette…'],
+    ['archivio', 'Archivio', 'movimenti prima di dicembre 2026'],
     ['nascosti', 'Titoli nascosti', 'titoli che non hai mai comprato'],
     ['dati', 'Dati', 'estratti caricati e copia di sicurezza']
   ];
   return `<div class="righe-altro">${voci.map(([id, nome, cosa, segno = '']) => id === 'tutorial'
     ? `<button class="riga-altro" data-az="tutorial"><span><b>${nome}</b><small>${cosa}</small></span>${segno}<i class="freccia" aria-hidden="true">›</i></button>`
     : `<a class="riga-altro" href="#${id}"><span><b>${nome}</b><small>${cosa}</small></span>${segno}<i class="freccia" aria-hidden="true">›</i></a>`).join('')}</div>
-    <p class="versione-piede">Soldi ${VERSIONE} · solo Trade Republic · i dati restano su questo telefono</p>`;
+    <p class="versione-piede">Soldi ${VERSIONE} · Trade Republic e PayPal · i dati restano su questo telefono</p>`;
+}
+
+// ---------- SPESE GROSSE ----------
+// Quanto mettere via ogni mese per quelle che tornano ogni 3, 6 o 12 mesi (grosse.js).
+const meseAnno = iso => nomeMese(M.mese(iso));
+const nOgni = n => (GR.OGNI.find(o => o[0] === n) || [, `ogni ${n} mesi`])[1];
+function bloccoGrosse() {
+  const G = A.grosse;
+  if (!analisi() || !G.voci.length) return '';
+  const p = G.voci.find(v => !v.pronta) || G.voci[0];
+  return `<a class="blocco-tocca" href="#grosse" data-da="oggi"><span class="et">Da mettere via questo mese</span>
+    <b>${euro(G.quota)} per le spese grosse</b><small>La prossima: ${esc(p.nome)}, ${euro(p.importo, true)} a ${esc(meseAnno(p.prossimo))}.</small>${FRECCIA}</a>`;
+}
+const mesiProssimi = () => Array.from({ length: 12 }, (_, i) => M.mese(M.piuMesi(A.oggi.slice(0, 8) + '01', i, 1)));
+function formGrossa({ nome = '', importo = '', ogni = 12, chiave = '', id = '', mese = '' } = {}) {
+  return `<form data-form="grossa" class="form" data-chiave="${esc(chiave)}" data-domanda="${esc(id)}">
+    <label>Che spesa è<input name="nome" maxlength="40" required value="${esc(nome)}" placeholder="es. Assicurazione auto"></label>
+    <label>Quanto costa (€)<input name="importo" inputmode="decimal" required value="${esc(importo)}" placeholder="600"></label>
+    <label>Ogni quanto<select name="ogni">${GR.OGNI.map(([n, t]) => `<option value="${n}" ${n === ogni ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label>La prossima volta<select name="mese">${mesiProssimi().map(k => `<option value="${k}" ${k === mese ? 'selected' : ''}>${nomeMese(k)}</option>`).join('')}</select></label>
+    <button class="btn pri">Aggiungi</button></form>`;
+}
+function pGrosse() {
+  const G = A.grosse, q = new URLSearchParams((location.hash.split('?')[1] || '')).get('mov');
+  const mov = q && stato.movimenti.find(m => m.id === q);
+  if (mov) return scheda('Questa spesa torna?', `<p class="piccolo">Se torna ogni 3, 6 o 12 mesi la divido sui mesi e ti dico quanto mettere via.</p>${formGrossa({ nome: M.nomeBello(mov.descr), importo: campo(arr(-mov.importo)), chiave: FI.chiaveFissa(mov.descr) })}<a class="btn" href="#spese">No, è capitata una volta</a>`, 'evidenza');
+  const testa = G.voci.length ? scheda('', `<span class="et">Da mettere via questo mese</span><p class="gran">${euro(G.quota)}</p>
+    <p class="piccolo">Così quando arriva la spesa grossa i soldi ci sono già.${G.daTenere ? ` Finora dovresti averne da parte <b>${euro(G.daTenere)}</b>.` : ''}</p>
+    <ul class="movimenti">${G.voci.map(v => `<li><div><b>${esc(v.nome)}</b><small>${euro(v.importo)} ${nOgni(v.ogni)} · prossima: ${esc(meseAnno(v.prossimo))}</small>
+      <small>${v.pronta ? `Questo mese la paghi con i soldi messi via.` : `${euro(v.quota)} al mese per ${v.mesi === 1 ? '1 mese' : v.mesi + ' mesi'}${Math.abs(v.regime - v.quota) > 0.02 ? `, poi ${euro(v.regime)} al mese` : ''}.`}</small></div>
+      <button class="mini" data-az="grossa-togli" data-k="${esc(v.id)}">togli</button></li>`).join('')}</ul>`, 'blocco')
+    : scheda('', '<p>Non ho ancora trovato spese che tornano ogni 3, 6 o 12 mesi.</p>');
+  let domanda = '';
+  const f = G.forse[0], d = G.domanda;
+  if (f) domanda = scheda('Una domanda', `<p><b>${esc(f.nome)}</b>, ${euro(f.importo)}: è una spesa che torna ${nOgni(f.ogni)}?</p><div class="scelte">${bt('grossa-si', 'Sì', `data-k="${esc(f.id)}"`, 'btn pri')}${bt('grossa-togli', 'No', `data-k="${esc(f.id)}"`)}</div>`, 'evidenza');
+  else if (d && analisi()) domanda = scheda('Una domanda', `<p><b>${esc(d.testo)}</b></p>${formGrossa({ nome: d.nome, id: d.id })}${bt('grossa-no', 'No, non ce l\'ho', `data-k="${d.id}"`)}`, 'evidenza');
+  return testa + domanda + voce('grossa-nuova', 'Aggiungi una spesa grossa', formGrossa()) + '<p class="nota">Il primo giro si divide per i mesi che mancano davvero; dal giro dopo per 12, 6 o 3. L\'app non sposta soldi: li metti via tu.</p>';
+}
+
+// ---------- LA STESSA SPESA SU PAYPAL E TRADE REPUBLIC? ----------
+// Solo i casi dubbi, uno alla volta. Quelli sicuri si uniscono da soli.
+function pDoppie() {
+  const l = A.doppie, x = l[0];
+  if (!x) return statoVuoto('✅', 'Nessuna spesa doppia.', 'Quelle uguali su PayPal e Trade Republic le ho contate una volta sola.', { tasto: '<a class="btn grande" href="#oggi">Torna alla Home</a>' });
+  const una = (dove, m) => `<li><div><b>${esc(M.nomeBello(m.descr))}</b><small>${dove} · ${dataLunga(m.data)}</small></div><span>${euro(m.importo)}</span></li>`;
+  const dati = `data-pp="${esc(x.pp.id)}" data-tr="${esc(x.tr.id)}"`;
+  return scheda('', `<p class="piccolo">${l.length === 1 ? 'Ne resta 1' : 'Ne restano ' + l.length}, una alla volta.</p><p><b>È la stessa spesa?</b></p>
+    <ul class="movimenti">${una('PayPal', x.pp)}${una('Trade Republic', x.tr)}</ul>
+    <div class="scelte">${bt('doppia-si', 'Sì, è la stessa', dati, 'btn pri')}${bt('doppia-no', 'No, sono due', dati)}</div>
+    <p class="nota">Finché non rispondi ${x.uguale ? 'la conto una volta sola' : 'le conto tutte e due'}.</p>`, 'evidenza');
 }
 
 // ---------- TITOLI NASCOSTI ----------
@@ -375,7 +439,7 @@ function pNascosti() {
 const nonCapiteTutte = () => stato.file.flatMap(f => f.nonCapite || []);
 function pOggi() {
   if (!stato.movimenti.length) return benvenuto();
-  return numeroOggi() + tessereHome() + bloccoEstratto() + bloccoControllare();
+  return numeroOggi() + tessereHome() + bloccoGrosse() + bloccoEstratto() + bloccoControllare();
 }
 const segnaSpesa = () => `<form data-form="spesa" class="form">
       <label>Ho speso (€)<input name="importo" inputmode="decimal" required placeholder="12,50"></label>
@@ -424,7 +488,7 @@ function listaMov(l, conCategoria) {
   return `<ul class="movimenti">${l.map(m => `<li>
     <div><b>${esc(M.nomeBello(m.descr))}</b><small>${dataBreve(m.data)} · ${conCategoria && m.gruppo === 'spesa'
       ? `<select data-cat="${esc(m.id)}" aria-label="Categoria">${[...new Set([...(m.cat === M.DA_CONTROLLARE ? [M.DA_CONTROLLARE] : []), ...categorieSpesa(), M.TRASFERIMENTO, m.cat])].map(c => `<option ${c === m.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`
-      : esc(m.cat)}${m.fonte !== 'manuale' && notaDi(m) ? ' · «' + esc(notaDi(m)) + '»' : ''}${m.fonte === 'manuale' ? ' · scritta da te <button class="mini" data-az="togli" data-id="' + esc(m.id) + '">togli</button>' : ''}</small></div>
+      : esc(m.cat)}${m.fonte !== 'manuale' && notaDi(m) ? ' · «' + esc(notaDi(m)) + '»' : ''}${m.fonte === 'manuale' ? ' · scritta da te <button class="mini" data-az="togli" data-id="' + esc(m.id) + '">togli</button>' : ''}${m.gemella ? ' · PayPal' : ''}${conCategoria && m.gruppo === 'spesa' && m.importo <= -50 ? (m.rada ? ' · spesa grossa' : ` · <a class="mini" href="#grosse?mov=${encodeURIComponent(m.id)}">torna ogni tanto?</a>`) : ''}</small></div>
     <span class="${m.importo > 0 && m.gruppo === 'entrata' ? 'verde' : ''}">${m.importo > 0 ? '+' : ''}${euro(m.importo)}</span></li>`).join('')}</ul>`;
 }
 
@@ -512,17 +576,18 @@ let dubbio = null; // testo scritto non chiaro: { id, scritto, perche, nota, sce
 const bt = (az, testo, extra = '', classe = 'btn') => `<button class="${classe}" data-az="${az}" ${extra}>${testo}</button>`;
 const quantiMov = n => n === 1 ? '1 movimento' : n + ' movimenti';
 // la domanda mostrata adesso: quella che si sta cambiando, altrimenti la prima in coda
+const schedaDi = (verso, chiave) => verso === 'mov' ? M.schedaMovimento(A.movs, chiave) : M.schedaNegozio(A.movs, verso, chiave);
 function domandaDi(id) {
-  if (modifica && modifica.verso + '|' + modifica.chiave === id) return M.schedaNegozio(A.movs, modifica.verso, modifica.chiave);
+  if (modifica && modifica.verso + '|' + modifica.chiave === id) return schedaDi(modifica.verso, modifica.chiave);
   return A.domande.find(x => x.id === id);
 }
 function pDomande() {
   if (!stato.movimenti.length) return benvenuto('Nessuna domanda.', 'Quando carichi l\'estratto, se ho un dubbio te lo chiedo qui.');
   const coda = [...A.domande.filter(d => !rimandate.has(d.id)), ...A.domande.filter(d => rimandate.has(d.id))];
-  const inModifica = modifica && M.schedaNegozio(A.movs, modifica.verso, modifica.chiave);
+  const inModifica = modifica && schedaDi(modifica.verso, modifica.chiave);
   const d = inModifica || coda[0];
   const u = ultimaRisposta;
-  const annulla = u ? `<p class="nota ultima">Ultima risposta: «${esc(u.nome)}» → ${esc(u.cat)}. Vale per <b>${quantiMov(u.n)}</b> di questo negozio e per i prossimi.${u.nuova ? ' Ho creato la categoria nuova: da ora te la propongo.' : ''}${u.nota ? ' Nota: «' + esc(u.nota) + '».' : ''} ${bt('cambia', 'Cambia', `data-chiave="${esc(u.chiave)}" data-verso="${u.verso}"`, 'mini')} ${bt('annulla-risposta', 'Annulla', '', 'mini')}</p>` : '';
+  const annulla = u ? `<p class="nota ultima">Ultima risposta: «${esc(u.nome)}» → ${esc(u.cat)}. ${u.verso === 'mov' ? 'Vale solo per questo acquisto.' : `Vale per <b>${quantiMov(u.n)}</b> di questo negozio e per i prossimi.`}${u.nuova ? ' Ho creato la categoria nuova: da ora te la propongo.' : ''}${u.nota ? ' Nota: «' + esc(u.nota) + '».' : ''} ${bt('cambia', 'Cambia', `data-chiave="${esc(u.chiave)}" data-verso="${u.verso}"`, 'mini')} ${bt('annulla-risposta', 'Annulla', '', 'mini')}</p>` : '';
   let carta;
   if (!d) carta = statoVuoto('✅', 'Nessuna domanda in attesa.', 'Le categorie sono a posto: guarda le tue spese.', { tasto: '<a class="btn grande" href="#spese">Guarda le spese</a>' }) + annulla;
   else {
@@ -533,8 +598,8 @@ function pDomande() {
       ${inModifica ? '' : `<p class="piccolo">${A.domande.length === 1 ? 'Ne resta 1' : 'Ne restano ' + A.domande.length}, prima le cifre più grosse.</p>`}
       <p class="domanda-nome">${esc(d.nome)}</p>
       <p>${d.verso === 'spesa' ? 'Hai speso' : 'Hai ricevuto'} <b>${euro(d.totale)}</b> ${d.n === 1 ? `il ${dataLunga(d.a)}` : `in ${d.n} volte, dal ${dataBreve(d.da)} al ${dataLunga(d.a)}`}.</p>
-      <p class="piccolo">La risposta vale per <b>${quantiMov(d.n)}</b> di questo negozio e per i prossimi.</p>
-      <p><b>${d.verso === 'spesa' ? 'Che spesa è?' : 'Che soldi sono?'}</b></p>
+      <p class="piccolo">${d.singolo ? 'Qui si compra di tutto: la risposta vale solo per questo acquisto.' : `La risposta vale per <b>${quantiMov(d.n)}</b> di questo negozio e per i prossimi.`}</p>
+      <p><b>${d.singolo ? 'Cosa hai comprato?' : d.verso === 'spesa' ? 'Che spesa è?' : 'Che soldi sono?'}</b></p>
       <div class="scelte">${categoriePer(d, stato).map(c => bt('rispondi', esc(c), `${data} data-cat-r="${esc(c)}"`, c === d.attuale ? 'btn pri' : 'btn')).join('')}</div>
       <form data-form="scrivi" ${data} class="form in-linea scrivi"><label>Scrivi tu<input name="testo" type="text" maxlength="120" autocomplete="off" enterkeyhint="send" placeholder="una categoria o due parole" value="${esc(incerto ? incerto.scritto : '')}" required></label><button class="btn">Invia</button></form>
       ${incerto ? `<div class="esito-dubbio dubbio-testo" role="alert"><p><b>${esc(incerto.perche)}</b> Tocca quello giusto, oppure riscrivi.</p>
@@ -558,20 +623,23 @@ function comeDecido() {
     <p>Guardo il <b>nome del negozio</b> (o la descrizione) e il tipo di operazione scritti nell'estratto. Vale la prima regola che si applica:</p>
     <ol class="punti">
       <li><b>Soldi tra i tuoi conti:</b> prima di novembre 2026, un bonifico in entrata con scritto «Intesa» o «Sanpaolo» è un «${M.DA_INTESA}». Non è un'entrata di lavoro.</li>
-      <li><b>Esportazione operazioni:</b> il tipo di operazione è scritto da Trade Republic; per la carta uso il tipo di negozio (supermercato, carburante, bar…). I prelievi non sono spese. I bonifici a tuo nome e PayPal sono «Trasferimento».</li>
+      <li><b>Esportazione operazioni:</b> il tipo di operazione è scritto da Trade Republic; per la carta uso il tipo di negozio (supermercato, carburante, bar…). I prelievi non sono spese. I bonifici a tuo nome sono «Trasferimento».</li>
+      <li><b>PayPal:</b> la stessa spesa compare su PayPal e su Trade Republic: la conto una volta sola, nella riga PayPal, che ha il nome vero del negozio.</li>
       <li><b>Investimenti:</b> acquisti, vendite e piani di accumulo (c'è il codice del titolo o parole come «piano di accumulo»).</li>
       <li><b>Entrate:</b> prima conta quello che hai risposto tu; poi interessi e dividendi; poi rimborsi sulla carta. Un bonifico di almeno 200 € che si ripete in 2 mesi prima di novembre 2026 lo considero da Intesa (e te lo chiedo).</li>
       <li><b>Stipendio:</b> solo da novembre 2026 e solo il bonifico del tuo datore di lavoro. Se è molto diverso dal solito lo conto come entrata straordinaria.</li>
       <li><b>Spese corrette da te:</b> se hai cambiato la categoria o risposto a una domanda, vale quello.</li>
       <li><b>Tasse e commissioni:</b> quando è scritto (imposta, commissione…).</li>
       <li><b>Parole note nel nome:</b> per esempio «Esselunga» è spesa alimentare, «Netflix» abbonamento, «Trenitalia» trasporti, «farmacia» salute.</li>
-      <li>Se niente di questo si applica, resta in <b>«${M.DA_CONTROLLARE}»</b>, senza farti domande: se vuoi, la cambi tu in «Spese».</li>
+      <li>Se niente di questo si applica, resta in <b>«${M.DA_CONTROLLARE}»</b> e te lo chiedo, una domanda alla volta. La risposta vale per sempre per quel negozio.</li>
+      <li><b>Negozi che vendono di tutto</b> (per esempio Amazon): da 50 € in su ti chiedo ogni volta cosa hai comprato.</li>
     </ol>
     <p class="nota">Sono regole semplici e possono sbagliare: per correggere cambia la categoria in «Spese». L'intelligenza artificiale non legge i tuoi movimenti.</p>`);
 }
 // Salva la risposta per quel negozio: vale per tutti i suoi movimenti, anche quelli corretti a mano uno per uno.
 function rispondi(id, cat, { nota = '', nuova = false } = {}) {
   const d = domandaDi(id); if (!d) return;
+  if (d.singolo) return rispondiSingolo(d, cat, { nota, nuova });
   const campo = d.verso === 'spesa' ? 'regole' : 'regoleEntrate';
   const mie = d.verso === 'spesa' ? 'mieCategorie' : 'mieEntrate';
   stato[campo] = stato[campo] || {}; stato.note = stato.note || {}; stato[mie] = stato[mie] || [];
@@ -586,6 +654,18 @@ function rispondi(id, cat, { nota = '', nuova = false } = {}) {
   rimandate.delete(id); modifica = null; dubbio = null;
   salva(); disegna(); avviso(`Ok: «${d.nome}» → ${cat} (${quantiMov(movs.length)}).`);
 }
+// Negozi che vendono di tutto: la risposta resta solo su quell'acquisto.
+function rispondiSingolo(d, cat, { nota, nuova }) {
+  const m = stato.movimenti.find(x => 'mov|' + x.id === d.id); if (!m) return;
+  const creata = nuova && !categoriePer(d, stato).includes(cat);
+  stato.note = stato.note || {}; stato.mieCategorie = stato.mieCategorie || [];
+  ultimaRisposta = { mie: 'mieCategorie', id: d.id, chiave: m.id, verso: 'mov', nome: d.nome, cat, n: 1, nuova: creata, nota, notaPrima: stato.note[d.id], manuali: [[m.id, m.catManuale]] };
+  if (creata) stato.mieCategorie.push(cat);
+  m.catManuale = cat;
+  if (nota) stato.note[d.id] = nota;
+  rimandate.delete(d.id); modifica = null; dubbio = null;
+  salva(); disegna(); avviso(`Ok: questo acquisto su «${d.nome}» → ${cat}.`);
+}
 function scrivi(id, testo) {
   const d = domandaDi(id); if (!d) return;
   const r = interpreta(testo, d, stato);
@@ -594,10 +674,11 @@ function scrivi(id, testo) {
 }
 function annullaRisposta() {
   const u = ultimaRisposta; if (!u) return;
-  if (u.prima === undefined) delete stato[u.campo][u.chiave]; else stato[u.campo][u.chiave] = u.prima;
+  if (u.verso === 'mov') { /* nessuna regola da togliere */ }
+  else if (u.prima === undefined) delete stato[u.campo][u.chiave]; else stato[u.campo][u.chiave] = u.prima;
   if (u.notaPrima === undefined) delete stato.note[u.id]; else stato.note[u.id] = u.notaPrima;
   if (u.nuova) stato[u.mie] = stato[u.mie].filter(c => c !== u.cat);
-  for (const [id, c] of u.manuali) { const m = stato.movimenti.find(x => x.id === id); if (m) m.catManuale = c; }
+  for (const [id, c] of u.manuali) { const m = stato.movimenti.find(x => x.id === id); if (m) { if (c) m.catManuale = c; else delete m.catManuale; } }
   ultimaRisposta = null; modifica = null; dubbio = null; salva(); disegna();
 }
 function dimentica(chiave, verso) {
@@ -686,7 +767,7 @@ function pSpeseDentro() {
 function pArchivio() {
   const l = A.archivio;
   if (!l.length) return stato.movimenti.length
-    ? statoVuoto('🗄️', 'Nessun movimento prima del 1° novembre 2026.', 'Se ne hai di più vecchi, carica l\'estratto con tutta la storia.')
+    ? statoVuoto('🗄️', 'Nessun movimento prima del 1° dicembre 2026.', 'Se ne hai di più vecchi, carica l\'estratto con tutta la storia.')
     : benvenuto('Archivio vuoto.', 'Carica l\'estratto: qui finiscono i movimenti più vecchi.');
   const perMese = new Map();
   for (const m of l) { const k = M.mese(m.data); if (!perMese.has(k)) perMese.set(k, []); perMese.get(k).push(m); }
@@ -1011,7 +1092,8 @@ function avvisoBudget() {
 const cifra = n => String(Math.round(n * 100) / 100).replace('.', ',');
 const restaTesto = B => B.resta == null ? 'Lo stipendio non è ancora noto.' : B.resta >= 0 ? `Restano <b>${euro(B.resta)}</b> da decidere.` : `<span class="neg">I budget superano lo stipendio di <b>${euro(-B.resta)}</b>.</span>`;
 const barra = r => `<span class="traccia bud ${r.livello}"><span style="width:${Math.min(100, r.quota * 100).toFixed(1)}%"></span></span>`;
-const notaVoce = r => (r.budget > 0 || r.speso > 0 ? statoVoce(r) : '') + (r.scelto && r.tipo !== 'scelta' ? ` · scelto da te (proposta ${euro(r.proposta, true)})` : '');
+const quotaStip = r => A.stip && A.stip.importo && r.budget > 0 ? Math.round(r.budget / A.stip.importo * 100) + '% dello stipendio' : '';
+const notaVoce = r => r.id === 'grosse' ? (r.budget > 0 ? quotaStip(r) + ' · <a href="#grosse">vedi quali</a>' : '<a href="#grosse">Aggiungi le spese che tornano ogni tanto</a>') : [quotaStip(r), r.budget > 0 || r.speso > 0 ? statoVoce(r) : ''].filter(Boolean).join(' · ') + (r.scelto && r.tipo !== 'scelta' ? ` · scelto da te (proposta ${euro(r.proposta, true)})` : '');
 function pBudget() {
   if (!stato.movimenti.length) return benvenuto('Nessun budget ancora.', 'Carica l\'estratto: ti propongo quanto spendere per ogni cosa.');
   if (!analisi()) return scheda('Budget', RACCOLTA + '<p class="nota">Soldi propone, decidi tu. Non è consulenza finanziaria.</p>', 'evidenza') + schedaStipendio();
@@ -1019,18 +1101,18 @@ function pBudget() {
   const ultimoGiorno = M.piuGiorni(B.fine, -1);
   const spese = B.righe.filter(r => r.tipo !== 'scelta'), scelte = B.righe.filter(r => r.tipo === 'scelta');
   const voceRiga = r => `<li data-v="${r.id}">
-    <div class="testa"><b>${esc(r.nome)}</b><small>${r.tipo === 'scelta' ? 'messi' : 'speso'} ${euro(r.speso)}</small></div>
+    <div class="testa"><b>${esc(r.nome)}</b><small>${r.id === 'grosse' ? 'al mese' : (r.tipo === 'scelta' ? 'messi ' : 'speso ') + euro(r.speso)}</small></div>
     <div class="importo">${bt('bud-meno', '−', `data-id="${r.id}" aria-label="Meno 10 euro: ${esc(r.nome)}"`)}
       <input data-bud="${r.id}" inputmode="decimal" value="${cifra(r.budget)}" aria-label="Budget ${esc(r.nome)}">
       ${bt('bud-piu', '+', `data-id="${r.id}" aria-label="Più 10 euro: ${esc(r.nome)}"`)}</div>
     <span class="barra-v">${r.budget > 0 || r.speso > 0 ? barra(r) : ''}</span>
     <small class="stato ${r.livello}">${notaVoce(r)}</small></li>`;
   const testa = scheda('Budget del periodo', `
-    <p class="piccolo">Dal <b>${dataLunga(B.da)}</b> al <b>${dataLunga(ultimoGiorno)}</b>${A.stip ? ' (da stipendio a stipendio)' : ' (mese di calendario, finché non arriva lo stipendio)'}.</p>
+    <p class="piccolo">Dal <b>${dataLunga(B.da)}</b> al <b>${dataLunga(ultimoGiorno)}</b>${B.mesi ? '' : ' (da stipendio a stipendio)'}.</p>
     ${B.stipendio != null ? riga(B.stimato ? 'Stipendio (stima: l\'ultimo)' : 'Stipendio del periodo', euro(B.stipendio)) : ''}
     <p class="piccolo">Puoi ancora spendere oggi circa</p>
     <p class="numerone">${euro(B.oggiResta, true)}</p>
-    <p class="nota">Spese di tutti i giorni (senza casa e abbonamenti): ${euro(B.spesoG)} su ${euro(B.budgetG)}, ${B.rimasti} ${B.rimasti === 1 ? 'giorno' : 'giorni'} alla fine.${A.fineDati && A.fineDati < A.oggi ? ` Conto i movimenti fino al ${dataBreve(A.fineDati)} e le spese segnate a mano.` : ''}</p>`, 'evidenza');
+    <p class="nota">Spese di tutti i giorni (senza casa e abbonamenti): ${euro(B.spesoG)} su ${euro(B.budgetG)}, ${B.rimasti} ${B.rimasti === 1 ? 'giorno' : 'giorni'} alla fine.${B.mesi ? ' Le spese di questo mese entrano con il prossimo estratto; intanto conto quelle segnate a mano.' : A.fineDati && A.fineDati < A.oggi ? ` Conto i movimenti fino al ${dataBreve(A.fineDati)} e le spese segnate a mano.` : ''}</p>`, 'evidenza');
   const settimane = scheda('Settimana per settimana', `
     <p class="piccolo">Il budget di tutti i giorni diviso sul periodo, per non finire tirato.</p>
     <table class="per-anno"><tr><th>Settimana</th><th>Budget</th><th>Speso</th></tr>${B.settimane.map(s => `<tr class="${s.adesso ? 'adesso' : ''}"><td>${dataBreve(s.da)} – ${dataBreve(s.a)}${s.adesso ? ' · ora' : ''}</td><td>${euro(s.budget, true)}</td><td class="${s.speso > s.budget + 0.5 ? 'arancio' : ''}">${s.da > A.oggi ? '—' : euro(s.speso, true)}</td></tr>`).join('')}</table>`);
@@ -1300,11 +1382,14 @@ async function importa(files) {
         ...movs.filter(m => m.dubbio).map(m => ({ data: m.data, descr: m.descr, importo: m.importo, motivo: m.dubbio })),
         ...(info.scartate || [])
       ];
-      const buoni = movs.filter(m => !m.dubbio && m.importo != null);
+      const tutti = movs.filter(m => !m.dubbio && m.importo != null);
+      // solo mesi interi: dei primi giorni del mese nuovo si tiene lo stipendio e basta
+      const parte = M.mesiInteri(tutti, stato, M.oggiISO(), !!info.paypal), buoni = parte.tieni;
+      for (let k = dubbi.length - 1; k >= 0; k--) if (dubbi[k].data && !parte.intero(dubbi[k])) dubbi.splice(k, 1);
       const controllo = controllaCifre(movs, info, giaSalvati);
       giaSalvati.push(...buoni);
       const riepilogo = info.trcsv && buoni.length ? M.riepilogoEstratto(buoni, stato) : null;
-      risultati.push({ nome: f.name || 'file', buoni, dubbi, info, controllo, riepilogo });
+      risultati.push({ nome: f.name || 'file', buoni, dubbi, info, controllo, riepilogo, parte });
     } catch (e) { errori.push({ nome: f.name || 'file', msg: messaggioErrore(e), codice: e && e.codice }); }
     await new Promise(r => setTimeout(r, 0));
   }
@@ -1320,10 +1405,14 @@ async function importa(files) {
     // niente di affidabile: non si tocca nulla e lo si dice chiaramente
     const dubbi = risultati.flatMap(r => r.dubbi);
     const lungo = errori.some(e => e.codice === 'lungo');
+    if (!dubbi.length && !errori.length && risultati.some(r => r.parte.lasciati.length)) {
+      conferma(`<h2>Il mese non è ancora finito</h2><p>In questo file ci sono solo spese di ${esc([...new Set(risultati.flatMap(r => r.parte.mesiAMeta))].map(k => nomeMese(k)).join(' e '))}. Le segno quando carichi l'estratto del mese intero.</p><p class="nota">I tuoi dati sono rimasti com'erano.</p><button class="btn pri grande" data-az="chiudi-conferma">Ok, ho capito</button>`);
+      return;
+    }
     conferma(`<h2>Non ho caricato niente</h2>
       ${errori.map(e => `<p><b>${esc(e.nome)}</b>: ${esc(e.msg)}</p>`).join('')}
       ${dubbi.length ? `<p>Non sono riuscito a leggere in modo affidabile ${dubbi.length === 1 ? 'la riga' : 'le ' + dubbi.length + ' righe'} di questo file, quindi non ho aggiunto nulla (meglio niente che cifre sbagliate).</p>${elencoDubbi(dubbi)}` : ''}
-      <p class="nota">I tuoi dati sono rimasti com'erano. ${lungo ? '' : 'Se il file è un estratto conto di Trade Republic e continua a non andare, prova con l\'esportazione operazioni di Trade Republic, oppure con un estratto più corto (un anno per volta).'}</p>
+      <p class="nota">I tuoi dati sono rimasti com'erano. ${lungo ? '' : 'Se il file è di Trade Republic o di PayPal e continua a non andare, prova con l\'esportazione operazioni di Trade Republic, oppure con un estratto più corto (un anno per volta).'}</p>
       <button class="btn pri grande" data-az="chiudi-conferma">Ok, ho capito</button>`);
     return;
   }
@@ -1343,7 +1432,7 @@ function schermataSospeso() {
   const sicure = risultati.reduce((n, r) => n + r.buoni.length, 0);
   const dubbi = risultati.flatMap(r => r.dubbi);
   conferma(`
-    <h2>${risultati.every(r => r.info.trcsv) ? 'Qualcosa non mi convince' : 'I conti non tornano'}: non ho ancora salvato niente</h2>
+    <h2>${risultati.every(r => r.info.trcsv || r.info.paypal) ? 'Qualcosa non mi convince' : 'I conti non tornano'}: non ho ancora salvato niente</h2>
     <p class="grande-riga">Ho letto <b>${sicure + dubbi.filter(d => d.importo != null).length} movimenti</b>, ma <b>${dubbi.length} ${dubbi.length === 1 ? 'riga non mi convince' : 'righe non mi convincono'}</b>. Preferisco dirtelo invece di salvare cifre che potrebbero essere sbagliate.</p>
     ${risultati.map(r => bloccoConti(r) + bloccoRiepilogo(r.riepilogo, r.info.nRighe)).join('')}
     ${risultati.map(r => riquadroControllo(risultati.length > 1 ? r.nome : '', r.controllo)).join('')}
@@ -1366,20 +1455,44 @@ function salvaRisultati(risultati, errori, prima) {
   let sostituiti = 0, giaNelCsv = 0;
   // il CSV è più preciso: lo salvo per primo, e nei suoi giorni PDF e CSV non si sommano
   risultati.sort((a, b) => !!b.info.trcsv - !!a.info.trcsv);
-  const coperti = stato.file.filter(f => f.riepilogo).map(f => [f.da, f.a]);
+  // (nei file caricati prima della 1.24.0 l'ultimo giorno poteva essere a metà: quello si confronta riga per riga)
+  const coperti = stato.file.filter(f => f.riepilogo).map(f => f.copre ? [f.da, f.copre] : [f.da, M.piuGiorni(f.a, -1), f.a]);
+  const perGiorno = new Map();
+  for (const m of stato.movimenti) if (m.fonte === 'csv') { const k = m.data + '|' + Math.round(m.importo * 100); perGiorno.set(k, (perGiorno.get(k) || 0) + 1); }
+  const giaCoperto = m => {
+    if (coperti.some(([x, y]) => m.data >= x && m.data <= y)) return true;
+    if (!coperti.some(([, , z]) => z === m.data)) return false;
+    const k = m.data + '|' + Math.round(m.importo * 100), n = perGiorno.get(k) || 0;
+    if (n) perGiorno.set(k, n - 1);
+    return n > 0;
+  };
   for (const r of risultati) {
-    if (r.info.trcsv) coperti.push([r.info.periodo.da, r.info.periodo.a]);
-    else { const n = r.buoni.length; r.buoni = r.buoni.filter(m => !coperti.some(([x, y]) => m.data >= x && m.data <= y)); giaNelCsv += n - r.buoni.length; }
+    if (r.info.trcsv) { if (r.parte.copre) coperti.push([r.info.periodo.da, r.parte.copre]); }
+    else if (!r.info.paypal) { const n = r.buoni.length; r.buoni = r.buoni.filter(m => !giaCoperto(m)); giaNelCsv += n - r.buoni.length; }
+  }
+  // lo stipendio compare in due estratti di fila: se è già salvato (anche da un file di tipo diverso) resta uno solo
+  const datore = M.datoreDi(stato);
+  for (const r of risultati) if (!r.info.paypal) {
+    const prima = stato.movimenti.filter(m => (m.fonte === 'csv' || m.fonte === 'pdf') && m.importo > 0 && delDatore(m, datore)), via = new Set();
+    r.buoni = r.buoni.filter(m => {
+      if (!(m.importo > 0 && delDatore(m, datore)) || prima.some(x => x.id === m.id)) return true;
+      const x = prima.find(x => !via.has(x.id) && !!x.genere !== !!m.genere && Math.round(x.importo * 100) === Math.round(m.importo * 100) && Math.abs(M.giorniTra(x.data, m.data)) <= 3);
+      if (!x) return true;
+      if (!m.genere) return false; // il CSV già salvato è più preciso del PDF
+      via.add(x.id); if (x.catManuale) m.catManuale = x.catManuale; return true;
+    });
+    if (via.size) stato.movimenti = stato.movimenti.filter(m => !via.has(m.id));
   }
   for (const r of risultati) {
     if (!r.buoni.length) continue;
     const date = r.buoni.map(m => m.data).sort();
     r.da = date[0]; r.a = date[date.length - 1];
-    const n0 = stato.movimenti.length;
-    stato.movimenti = stato.movimenti.filter(m => !((m.fonte === 'pdf' || m.fonte === 'csv') && ((m.lv || 0) < LETTORE || (r.info.trcsv && !m.genere)) && m.data >= r.da && m.data <= r.a));
+    if (r.info.paypal || !r.parte.copre) continue;
+    const n0 = stato.movimenti.length, al = r.parte.copre;
+    stato.movimenti = stato.movimenti.filter(m => !((m.fonte === 'pdf' || m.fonte === 'csv') && ((m.lv || 0) < LETTORE || (r.info.trcsv && !m.genere)) && m.data >= r.da && m.data <= al));
     sostituiti += n0 - stato.movimenti.length;
-    // le spese segnate a mano nei giorni coperti dal file ora sono nel file: si tolgono
-    stato.movimenti = stato.movimenti.filter(m => !(m.fonte === 'manuale' && m.data >= r.da && m.data <= r.a));
+    // le spese segnate a mano nei giorni coperti dal file ora sono nel file: si tolgono (quelle in contanti nel file non ci sono: restano)
+    stato.movimenti = stato.movimenti.filter(m => !(m.fonte === 'manuale' && m.catManuale !== 'Contanti' && m.data >= r.da && m.data <= al));
   }
   const ids = new Set(stato.movimenti.map(m => m.id));
   const ordBase = stato.movimenti.reduce((mx, m) => Math.max(mx, m.ord || 0), 0) + 1;
@@ -1398,7 +1511,7 @@ function salvaRisultati(risultati, errori, prima) {
       const { dubbio, pagina, ...pulito } = m; // si tiene solo ciò che serve
       stato.movimenti.push({ ...pulito, ord: ordBase + m.ord, lv: LETTORE, cid });
     }
-    if (r.buoni.length) stato.file.push({ nome: r.nome, da: r.da, a: r.a, n: r.buoni.length, il: new Date().toISOString(), cid, controllo: r.controllo, riepilogo: r.riepilogo, righe: r.info.nRighe, nonCapite: (r.info.nonCapite || []).slice(0, 40), ultima: r.info.ultimaData || null });
+    if (r.buoni.length) stato.file.push({ nome: r.nome, da: r.da, a: r.a, n: r.buoni.length, il: new Date().toISOString(), cid, controllo: r.controllo, riepilogo: r.riepilogo, copre: r.info.paypal ? null : r.parte.copre, righe: r.info.nRighe, nonCapite: (r.info.nonCapite || []).slice(0, 40), ultima: r.info.ultimaData || null });
   }
   if (!salva()) {
     // memoria del telefono piena: si torna indietro, senza lasciare mezzi dati
@@ -1410,7 +1523,7 @@ function salvaRisultati(risultati, errori, prima) {
   cifreDopo.clear(); location.hash = '#oggi'; disegna();
   try { Uso.ok('carica'); } catch {}
   if (!risultati.some(r => r.buoni.length)) {
-    conferma(`<h2>Niente di nuovo</h2><p>Questi giorni sono già coperti dall'esportazione operazioni, che è più precisa: non ho aggiunto niente.</p><button class="btn pri grande" data-az="chiudi-conferma">Ok, ho capito</button>`);
+    conferma(`<h2>Niente di nuovo</h2><p>Questi giorni li avevo già dall'esportazione operazioni, che è più precisa: non ho aggiunto niente.</p><button class="btn pri grande" data-az="chiudi-conferma">Ok, ho capito</button>`);
     return;
   }
 
@@ -1423,14 +1536,15 @@ function salvaRisultati(risultati, errori, prima) {
   const ultimoR = risultati.filter(r => r.buoni.length).pop();
   const saldoBuono = [...ultimoR.buoni].reverse().find(m => m.saldo != null);
   const saldoTesto = saldoBuono ? euro(saldoBuono.saldo) : 'non indicato nel file';
-  const soloCsv = risultati.every(r => r.info.trcsv);
+  const soloCsv = risultati.every(r => r.info.trcsv || r.info.paypal);
   const verificati = (soloCsv ? risultati.every(r => r.controllo.stato === 'ok') : risultati.every(r => r.info.verificato)) && !dubbi.length;
   const primi = tutti.slice(0, 8);
   const mancante = nonLetto(risultati, errori);
   conferma(`
     <h2>${verificati ? "Estratto letto" : "Estratto letto, con qualche dubbio"}</h2>
     <p class="grande-riga"><b>${tutti.length} movimenti</b>, <b>${nuovi} nuovi</b>, dal <b>${gmA(da)}</b> al <b>${gmA(a)}</b>${soloCsv ? '' : `, saldo <b>${saldoTesto}</b>`}</p>
-    <p class="piccolo">${rigaSaldoIniz()}${A.archivio.length ? ` I ${A.archivio.length} movimenti prima del 1° novembre 2026 stanno nell'«Archivio storico» (non contano nei totali).` : ''}</p>
+    ${bloccoMese(risultati)}
+    <p class="piccolo">${rigaSaldoIniz()}${A.archivio.length ? ` I ${A.archivio.length} movimenti prima del ${M.INIZIO_TESTO} stanno nell'«Archivio storico» (non contano nei totali).` : ''}</p>
     ${(() => { const nz = M.regolaNascosti(stato, tutti.filter(m => m.isin)); const tit = m => m.isin || ['acquisto', 'vendita', 'regalo'].includes(m.genere) || ['investimento', 'regalo'].includes(m.gruppo);
       return bloccoTitoli(riepilogoTitoli(tutti.filter(m => !(tit(m) && nz(m))), risultati.flatMap(r => r.info.nonCapite || []).filter(r => !nz(r)), risultati.map(r => r.info.ultimaData || '').sort().pop() || null)); })()}
     <p class="${esitoCifre.domande.length || dubbi.length || risultati.some(r => r.controllo.stato === 'guarda') ? 'esito-dubbio' : 'esito-ok'}">${esitoCifre.domande.length ? `${esitoCifre.domande.length === 1 ? 'C\'è 1 cifra' : 'Ci sono ' + esitoCifre.domande.length + ' cifre'} da controllare: te la chiedo nella Home.` : esitoCifre.corrette.length ? `Ho corretto ${esitoCifre.corrette.length === 1 ? '1 cifra letta male' : esitoCifre.corrette.length + ' cifre lette male'}.` : dubbi.length || risultati.some(r => r.controllo.stato === 'guarda') ? 'Qualche riga da guardare: apri «Tutti i dettagli» qui sotto.' : 'Cifre controllate: nessun problema'}</p>
@@ -1460,6 +1574,20 @@ function salvaRisultati(risultati, errori, prima) {
     <div class="azioni-conferma">
       <button class="btn" data-az="annulla-caricamento">Annulla questo caricamento</button>
     </div>`);
+}
+// Cosa è successo in parole semplici: spese del mese finito, stipendio, doppioni con PayPal, budget del mese nuovo.
+function bloccoMese(risultati) {
+  const conto = risultati.filter(r => !r.info.paypal), copre = conto.map(r => r.parte.copre || '').sort().pop();
+  const p = [], lasciati = risultati.reduce((n, r) => n + r.parte.lasciati.length, 0), aMeta = [...new Set(risultati.flatMap(r => r.parte.mesiAMeta))];
+  const r = copre && A.mesi.find(x => x.mese === M.mese(copre));
+  if (r) p.push(`Spese di ${nomeMese(r.mese)}: <b>${euro(r.spese)}</b>.`);
+  const letti = new Set(risultati.flatMap(r => r.buoni.map(m => m.id))), doppie = A.movs.filter(m => m.gemella && (letti.has(m.id) || letti.has(m.gemella.id))).length;
+  if (doppie) p.push(`${doppie === 1 ? '1 spesa era' : doppie + ' spese erano'} sia su PayPal sia su Trade Republic: ${doppie === 1 ? 'contata' : 'contate'} una volta sola.`);
+  const stip = conto.flatMap(r => r.parte.stipendio).pop();
+  if (stip) p.push(`Stipendio trovato: <b>${euro(stip.importo)}</b> del ${dataBreve(stip.data)}.`);
+  else if (conto.length && lasciati && aMeta.includes(M.mese(A.oggi))) p.push(`Nei primi giorni di ${nomeMese(M.mese(A.oggi))} non ho trovato lo stipendio: il budget usa l'ultimo che conosco.`);
+  if (lasciati) p.push(`${lasciati === 1 ? '1 movimento' : lasciati + ' movimenti'} di ${aMeta.map(k => nomeMese(k)).join(' e ')} li segno col prossimo estratto.`);
+  return p.length ? `<ul class="punti">${p.map(t => `<li>${t}</li>`).join('')}</ul>${A.doppie.length ? `<a class="btn" href="#doppie" data-az="chiudi-conferma">${A.doppie.length === 1 ? '1 spesa forse doppia' : A.doppie.length + ' spese forse doppie'}: dimmi tu</a>` : ''}${analisi() && conto.length ? `<a class="btn" href="#budget" data-az="chiudi-conferma">Guarda il budget di ${nomeMese(M.mese(A.oggi)).split(' ')[0]}</a>` : ''}` : '';
 }
 // Cosa ho letto sui titoli: ultima data, acquisti, vendite, euro investiti, elenco titoli, regali/bonus, righe non capite.
 function bloccoTitoli(R) {
@@ -1527,6 +1655,14 @@ function azioneClick(b) {
     return;
   }
   if (az.startsWith('bud-')) azioneBudget(az, b.dataset.id);
+  else if (az === 'doppia-si' || az === 'doppia-no') { stato.rispostePayPal = Object.assign({}, stato.rispostePayPal, { [b.dataset.pp]: { tr: b.dataset.tr, si: az === 'doppia-si' } }); salva(); disegna(); }
+  else if (az === 'grossa-si') { stato.grosseSi = Object.assign({}, stato.grosseSi, { [b.dataset.k]: true }); salva(); disegna(); }
+  else if (az === 'grossa-no') { stato.grosseChieste = Object.assign({}, stato.grosseChieste, { [b.dataset.k]: true }); salva(); disegna(); }
+  else if (az === 'grossa-togli') {
+    const k = b.dataset.k;
+    if ((stato.grosse || []).some(g => g.id === k)) stato.grosse = stato.grosse.filter(g => g.id !== k); else stato.fisseNascoste = Object.assign({}, stato.fisseNascoste, { [k]: true });
+    salva(); disegna();
+  }
   else if (az === 'extra-ok') rispostaExtra(b.dataset.id, M.EXTRA);
   else if (az === 'extra-stipendio') rispostaExtra(b.dataset.id, 'Stipendio');
   else if (az === 'chiudi-conferma') chiudiConferma();
@@ -1609,7 +1745,9 @@ document.addEventListener('change', async e => {
     const m = stato.movimenti.find(x => x.id === t.dataset.cat); if (!m) return;
     const k = M.chiaveEsercente(m.descr);
     if (t.value === M.DA_CONTROLLARE) return;
-    stato.regole[k] = t.value; m.catManuale = t.value;
+    m.catManuale = t.value;
+    if (M.vendeDiTutto(m.descr)) { salva(); disegna(); avviso(`Ok: questo acquisto va in ${t.value}.`); return; }
+    stato.regole[k] = t.value;
     const altri = stato.movimenti.filter(x => x !== m && !x.catManuale && M.chiaveEsercente(x.descr) === k).length;
     salva(); disegna(); avviso(`Ok: «${M.nomeBello(m.descr)}» va in ${t.value}${altri ? ` (anche le altre ${altri})` : ''}.`);
   });
@@ -1678,6 +1816,14 @@ function inviaModulo(f) {
   else if (tipo === 'stipendio') { stato.impostazioni.stipendioImporto = numero(d.importo); stato.impostazioni.stipendioGiorno = Math.min(31, Math.max(1, parseInt(d.giorno) || 0)) || null; avviso('Salvato.'); }
   else if (tipo === 'obiettivo') { const c = numero(d.cifra); if (!c) return avviso('Scrivi la cifra.'); stato.obiettivi.push({ id: 'o' + Date.now(), nome: d.nome, cifra: c, data: d.data || null, messi: 0 }); }
   else if (tipo === 'messi') { const o = stato.obiettivi.find(x => x.id === f.dataset.id); if (o) o.messi = numero(d.messi) || 0; }
+  else if (tipo === 'grossa') {
+    const v = numero(d.importo), nome = String(d.nome || '').trim(), ogni = Number(d.ogni);
+    if (!v || v < 0 || !nome) return avviso('Scrivi il nome e quanto costa.');
+    stato.grosse = [...(stato.grosse || []), { id: 'g' + Date.now().toString(36), nome, importo: Math.round(v * 100) / 100, ogni, prossimo: d.mese + '-15', da: A.oggi.slice(0, 7), ...(f.dataset.chiave ? { chiave: f.dataset.chiave } : {}) }];
+    if (f.dataset.domanda) stato.grosseChieste = Object.assign({}, stato.grosseChieste, { [f.dataset.domanda]: true });
+    avviso('Aggiunta: ora conta in quanto mettere via.');
+    if (location.hash !== '#grosse') location.hash = '#grosse';
+  }
   else if (tipo === 'pac') leggiPiano(stato, d, new FormData(f).getAll('fondo'), numero);
   else if (tipo === 'simulatore') I.leggiSimulatore(stato, d, numero);
   else if (tipo === 'chiave-claude') {

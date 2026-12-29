@@ -29,7 +29,9 @@ const PEZZI = {
 const INDIZI = {
   'Spesa alimentare': ['supermercato', 'cibo'],
   'Ristoranti e bar': ['pizza', 'pizzeria', 'cena', 'pranzo', 'aperitivo', 'colazione', 'gelato', 'caffe'],
-  'Trasporti': ['benzina', 'carburante', 'treno', 'autobus', 'parcheggio', 'taxi', 'autostrada', 'aereo'],
+  'Carburante': ['benzina', 'carburante', 'gasolio', 'diesel'],
+  'Vizi': ['tabacco', 'sigarette', 'svapo'],
+  'Trasporti': ['treno', 'autobus', 'parcheggio', 'taxi', 'autostrada', 'aereo'],
   'Casa e bollette': ['affitto', 'luce', 'gas', 'internet', 'condominio'],
   'Abbigliamento': ['scarpe', 'maglietta', 'giacca'],
   'Salute': ['farmacia', 'medico', 'dottore', 'dentista', 'medicine', 'visita'],

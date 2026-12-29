@@ -113,7 +113,7 @@ function controllaTuttoNucleo(movimenti) {
 
 // Da dove vengono i dati e che giorni coprono.
 export function periodiPerFonte(movimenti) {
-  const NOMI = { csv: 'Trade Republic (file CSV)', pdf: 'Trade Republic (PDF)', manuale: 'Spese scritte da te', finto: 'Dati finti di prova' };
+  const NOMI = { csv: 'Trade Republic (file CSV)', pdf: 'Trade Republic (PDF)', paypal: 'PayPal', manuale: 'Spese scritte da te', finto: 'Dati finti di prova' };
   const f = new Map();
   for (const m of movimenti) {
     const k = NOMI[m.fonte] || 'Altro', o = f.get(k) || { nome: k, da: m.data, a: m.data, n: 0 };

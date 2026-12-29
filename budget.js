@@ -17,10 +17,12 @@ const BASE = [
   { id: 'sport', nome: 'Sport', tipo: 'spesa', cats: ['Sport'] },
   { id: 'contanti', nome: 'Contanti', tipo: 'spesa', cats: ['Contanti'] },
   { id: 'altro', nome: 'Altro', tipo: 'spesa', cats: ['Altro'] },
+  { id: 'grosse', nome: 'Da parte per le spese grosse', tipo: 'scelta', cats: [] },
   { id: 'investimenti', nome: 'Investimenti (piano di accumulo)', tipo: 'scelta', cats: [] },
   { id: 'revolut', nome: 'Conto risparmio Revolut', tipo: 'scelta', cats: [] }
 ];
 export const MODI = [
+  { id: 'stipendio', nome: 'Sul tuo stipendio', testo: 'Parto da quanto spendi di solito e ci sto dentro: prima metto da parte il risparmio del mese, poi le spese fisse, poi il resto. Se non basta, scendono per prime le voci meno necessarie.' },
   { id: 'ora', nome: 'Come spendo ora', testo: 'Ogni budget è la tua media.' },
   { id: 'meno', nome: 'Un po\' meno', testo: 'Spese fisse e abbonamenti restano uguali, le altre voci scendono del 10%.' },
   { id: 'piano', nome: 'Piano risparmio', testo: 'Esempio ispirato al metodo 50/30/20 (non è una regola): casa, abbonamenti, supermercato e carburante restano alla media, il resto delle spese insieme sta entro il 30% dello stipendio.' }
@@ -42,6 +44,7 @@ export const tolte = stato => BASE.filter(v => ((stato.budget || {}).tolte || []
 
 // In quale voce di budget va un movimento (null = non è una spesa né un accantonamento).
 export function voceDi(m, elenco, chiaviFisse = new Set()) {
+  if (m.rada) return null; // pagata con i soldi messi da parte: vedi «Spese grosse»
   const c = e => e && elenco.some(v => v.id === e) ? e : 'altro';
   if (/revolut/i.test((m.descr || '') + ' ' + (m.chi || '')) && m.gruppo !== 'investimento') {
     return elenco.some(v => v.id === 'revolut') && (m.gruppo === 'spesa' || m.gruppo === 'trasferimento' || m.gruppo === 'entrata') ? 'revolut' : null;
@@ -57,7 +60,7 @@ export function voceDi(m, elenco, chiaviFisse = new Set()) {
   const perCat = BASE.find(v => v.cats.some(x => x.toLowerCase() === cat));
   if (perCat) return c(perCat.id);
   // le altre spese che si ripetono ogni mese (affitto con bonifico, rate…) sono spese fisse
-  if (chiaviFisse.has(M.chiaveEsercente(m.descr))) return c('fisse');
+  if (chiaviFisse.has(M.chiaveSerie(m.descr))) return c('fisse');
   return 'altro';
 }
 
@@ -74,23 +77,24 @@ export function speso(movs, elenco, chiaviFisse, da, a) {
   return out;
 }
 
-const fineMese = k => M.piuGiorni(M.piuMesi(k + '-01', 1, 1), -1);
+// Lo stipendio arriva di solito nei primi giorni del mese e paga quel mese: il budget va dal 1° all'ultimo giorno (Otto, 29/12/2026).
+// Se arriva a fine mese paga il mese dopo. Se arriva a metà mese, il periodo va da stipendio a stipendio.
+export const aMesi = A => !A.stip || A.stip.giorno <= 10 || A.stip.giorno > 20;
+const meseDelloStipendio = s => Number(s.data.slice(8, 10)) > 20 ? M.mese(M.piuMesi(M.mese(s.data) + '-01', 1, 1)) : M.mese(s.data);
 
-// Periodi chiusi usati per le medie: mesi di calendario prima del primo stipendio, poi da stipendio a stipendio.
+// Periodi chiusi usati per le medie.
 export function periodiChiusi(A) {
   const out = [];
   if (!A.inizioDati) return out;
   const stip = (A.stip && A.stip.lista) || [];
-  const primo = stip.length ? stip[0].data : null;
-  for (let k = M.mese(A.inizioDati); k <= M.mese(A.fineDati); k = M.mese(M.piuMesi(k + '-01', 1, 1))) {
-    const da = k + '-01';
-    let a = fineMese(k);
-    if (primo) { if (da >= primo) break; if (a >= primo) a = M.piuGiorni(primo, -1); }
-    else if (a >= A.oggi) break;
-    // solo mesi quasi interi
-    if (M.giorniTra(da, a) < 24 || A.inizioDati > M.piuGiorni(da, 3)) continue;
-    if (A.fineDati < M.piuGiorni(a, -3) && !primo) continue;
-    out.push({ da, a, nome: M.nomeMese(k), stipendio: null });
+  if (aMesi(A)) {
+    for (let k = M.mese(A.inizioDati); k < M.mese(A.oggi); k = M.mese(M.piuMesi(k + '-01', 1, 1))) {
+      const da = k + '-01', a = M.fineMese(k);
+      if (A.inizioDati > M.piuGiorni(da, 6) || (A.copre ? a > A.copre : A.fineDati < M.piuGiorni(a, -3))) continue; // solo mesi interi
+      const s = stip.filter(x => meseDelloStipendio(x) === k).pop();
+      out.push({ da, a, nome: M.nomeMese(k), stipendio: s ? s.importo : null });
+    }
+    return out.slice(-12);
   }
   for (let i = 0; i + 1 < stip.length; i++) {
     const da = stip[i].data, a = M.piuGiorni(stip[i + 1].data, -1);
@@ -123,7 +127,7 @@ export function medie(A, elenco) {
 
 const su5 = n => n > 0.5 ? Math.ceil((n - 0.5) / 5) * 5 : 0;
 
-// Proposta per ogni voce di spesa. Investimenti e Revolut non vengono mai proposti: partono da zero.
+// Proposta per ogni voce di spesa (le spese grosse: un pezzetto al mese). Investimenti e Revolut non vengono mai proposti: partono da zero.
 export function proposta(modo, elenco, per, A, stipendio) {
   const out = {};
   const base = v => {
@@ -131,7 +135,7 @@ export function proposta(modo, elenco, per, A, stipendio) {
     // si parte dalle spese fisse in corso: il budget non può stare sotto quello che si ripete ogni mese
     if (v.tipo === 'fissa') {
       const chiavi = new Set(A.fisse.map(f => f.chiave));
-      const ricorrenti = A.fisse.filter(f => voceDi({ gruppo: 'spesa', cat: f.cat, descr: f.nome }, elenco, chiavi) === v.id).reduce((s, f) => s + f.importo / f.mesiPasso, 0);
+      const ricorrenti = A.fisse.filter(f => f.mesiPasso === 1 && voceDi({ gruppo: 'spesa', cat: f.cat, descr: f.nome }, elenco, chiavi) === v.id).reduce((s, f) => s + f.importo / f.mesiPasso, 0);
       m = Math.max(m, ricorrenti);
     }
     return m;
@@ -139,8 +143,24 @@ export function proposta(modo, elenco, per, A, stipendio) {
   const libere = elenco.filter(v => v.tipo === 'spesa' && !v.serve);
   const totLibere = libere.reduce((s, v) => s + base(v), 0);
   const fattore = stipendio && totLibere > 0 ? Math.min(1, stipendio * 0.3 / totLibere) : 0.8;
+  if (modo === 'stipendio' && stipendio) {
+    // risparmio e spese fisse prima; quello che resta si divide secondo le abitudini, tagliando prima il non necessario (mai sotto metà)
+    const b = Object.fromEntries(elenco.filter(v => v.tipo !== 'scelta').map(v => [v.id, su5(base(v))]));
+    const tot = f => elenco.filter(v => v.tipo !== 'scelta' && f(v)).reduce((s, v) => s + b[v.id], 0);
+    const taglia = (f, minimo) => {
+      const troppo = tot(() => true) - Math.max(0, stipendio - (A.risparmioMese || 0) - A.grosse.quota), t = tot(f);
+      if (troppo <= 0 || t <= 0) return;
+      const q = Math.max(minimo, 1 - troppo / t);
+      for (const v of elenco) if (v.tipo !== 'scelta' && f(v)) b[v.id] = Math.floor(b[v.id] * q / 5) * 5;
+    };
+    taglia(v => v.tipo === 'spesa' && !v.serve, 0.5);
+    taglia(v => v.tipo === 'spesa' && v.serve, 0.7);
+    taglia(v => v.tipo === 'spesa' && !v.serve, 0);
+    for (const v of elenco) out[v.id] = v.tipo !== 'scelta' ? b[v.id] : v.id === 'grosse' ? A.grosse.quota : 0;
+    return out;
+  }
   for (const v of elenco) {
-    if (v.tipo === 'scelta') { out[v.id] = 0; continue; }
+    if (v.tipo === 'scelta') { out[v.id] = v.id === 'grosse' ? A.grosse.quota : 0; continue; }
     let m = base(v);
     if (modo === 'meno' && v.tipo !== 'fissa') m *= 0.9;
     if (modo === 'piano' && v.tipo === 'spesa' && !v.serve) m = Math.floor(m * fattore / 5) * 5;
@@ -152,15 +172,16 @@ export function proposta(modo, elenco, per, A, stipendio) {
 // Tutto quello che serve alla schermata.
 export function calcola(A, stato) {
   const b = stato.budget || {};
-  const modo = MODI.some(m => m.id === b.modo) ? b.modo : 'ora';
+  const modo = MODI.some(m => m.id === b.modo) ? b.modo : 'stipendio';
   const elenco = voci(stato);
   const { periodi, per, parziale } = medie(A, elenco);
   const chiavi = new Set(A.fisse.map(f => f.chiave));
 
   // periodo in corso e stipendio che lo finanzia
-  const da = A.inizioCiclo, fine = A.fineCiclo; // fine = primo giorno del periodo dopo
+  const mesi = aMesi(A), k = M.mese(A.oggi);
+  const da = mesi ? k + '-01' : A.inizioCiclo, fine = mesi ? M.piuMesi(k + '-01', 1, 1) : A.fineCiclo; // fine = primo giorno del periodo dopo
   const lista = (A.stip && A.stip.lista) || [];
-  const apertura = lista.find(m => m.data === da) || null;
+  const apertura = (mesi ? lista.filter(m => meseDelloStipendio(m) === k).pop() : lista.find(m => m.data === da)) || null;
   const stipendio = apertura ? apertura.importo : A.stip ? A.stip.importo : null;
   const stimato = !apertura;
 
@@ -218,6 +239,6 @@ export function calcola(A, stato) {
     };
   }
 
-  return { modo, righe, periodi, parziale, da, fine, stipendio, stimato, totale, totSpese, resta: stipendio == null ? null : Math.round((stipendio - totale) * 100) / 100,
+  return { modo, mesi, righe, periodi, parziale, da, fine, stipendio, stimato, totale, totSpese, resta: stipendio == null ? null : Math.round((stipendio - totale) * 100) / 100,
     budgetG, spesoG, oggiResta, rimasti, settimane, riepilogo };
 }

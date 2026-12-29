@@ -3,9 +3,11 @@
 'use strict';
 import { categoriaMcc, nomeNormale, indovinaNome } from './trcsv.js';
 import { delDatore, dividiBonifici, giornoTipico } from './stipendio.js';
+import { abbinaPayPal } from './paypal.js';
+import { speseGrosse } from './grosse.js';
 
 export const CATEGORIE = [
-  'Spesa alimentare', 'Ristoranti e bar', 'Trasporti', 'Casa e bollette', 'Abbonamenti e app',
+  'Spesa alimentare', 'Ristoranti e bar', 'Carburante', 'Trasporti', 'Casa e bollette', 'Abbonamenti e app', 'Vizi',
   'Acquisti', 'Abbigliamento', 'Salute', 'Sport', 'Svago e viaggi', 'Cura personale',
   'Contanti', 'Bonifici inviati', 'Tasse e commissioni', 'Altro'
 ];
@@ -14,9 +16,10 @@ export const DA_INTESA = 'Trasferimento da Intesa'; // soldi propri che passano 
 export const TRASFERIMENTO = 'Trasferimento'; // soldi tuoi spostati (altri tuoi conti, PayPal): né spesa né entrata
 export const BONUS = 'Bonus investito';
 export const INIZIO_STIPENDIO = '2026-11-01'; // prima di questa data lo stipendio arrivava su Intesa
-// Decisione di Otto (9/12/2026): i DATI dell'app (spese, entrate, budget, medie, avvisi, grafici) partono dal 1/11/2026.
+// Decisione di Otto (29/12/2026): i DATI dell'app (spese, entrate, budget, medie, avvisi, grafici) partono dal 1/12/2026 (prima: 1/11).
 // Quello che è prima resta sul telefono come banca dati («Archivio storico», sola lettura), mai contato nei totali.
-export const INIZIO_DATI = '2026-11-01';
+export const INIZIO_DATI = '2026-12-01';
+export const INIZIO_TESTO = '1° dicembre 2026';
 // (le prove vecchie, con dati del 2025, mettono OPZIONI.inizioDati = '0000-00-00' per provare il motore su tutto)
 export const inArchivio = m => m.data < OPZIONI.inizioDati;
 // Investimenti: contano tutti gli acquisti, anche prima del 1/11 (è la posizione reale), tenuti a parte dal conto spese.
@@ -30,7 +33,9 @@ const PAROLE = [
   ['Casa e bollette', ['enel', 'a2a', 'hera', 'iren', 'edison', 'plenitude', 'sorgenia', 'acea', 'vodafone', 'tim', 'iliad', 'windtre', 'wind tre', 'fastweb', 'ho mobile', 'ho. mobile', 'very mobile', 'kena', 'sky', 'affitto', 'condominio', 'ikea', 'leroy merlin', 'brico']],
   ['Spesa alimentare', ['esselunga', 'conad', 'coop', 'lidl', 'carrefour', 'eurospin', 'pam', 'penny', 'aldi', 'iper', 'famila', 'despar', 'spar', 'tigros', 'bennet', 'naturasi', 'supermerc', 'alimentari', 'unes', 'crai', 'sigma', 'todis', 'in\'s', 'md spa', 'il gigante', 'basko', 'prix', 'panificio', 'macelleria', 'fruttivendolo']],
   ['Ristoranti e bar', ['glovo', 'deliveroo', 'just eat', 'justeat', 'mcdonald', 'burger king', 'kfc', 'starbucks', 'autogrill', 'bar', 'caffe', 'caffè', 'ristorante', 'pizzeria', 'trattoria', 'osteria', 'sushi', 'poke', 'roadhouse', 'old wild west', 'pub', 'kebab', 'gelateria', 'pasticceria', 'bistro', 'bistrot', 'paninoteca', 'piadineria', 'burger']],
-  ['Trasporti', ['eni', 'q8', 'ip', 'tamoil', 'esso', 'shell', 'agip', 'carburant', 'benzin', 'trenitalia', 'italo', 'atm', 'atac', 'gtt', 'uber', 'freenow', 'free now', 'taxi', 'telepass', 'autostrad', 'parcheggi', 'easypark', 'ryanair', 'easyjet', 'ita airways', 'wizz', 'flixbus', 'bolt', 'lime', 'dott', 'trenord', 'tper']],
+  ['Carburante', ['eni', 'enilive', 'q8', 'ip', 'tamoil', 'esso', 'shell', 'agip', 'carburant', 'benzin', 'distributore', 'keropetrol', 'repsol']],
+  ['Vizi', ['tabac', 'sigar', 'svapo', 'vape', 'vaping', 'iqos', 'terea', 'smoke']],
+  ['Trasporti', ['trenitalia', 'italo', 'atm', 'atac', 'gtt', 'uber', 'freenow', 'free now', 'taxi', 'telepass', 'autostrad', 'parcheggi', 'easypark', 'ryanair', 'easyjet', 'ita airways', 'wizz', 'flixbus', 'bolt', 'lime', 'dott', 'trenord', 'tper']],
   ['Acquisti', ['amazon', 'amzn', 'ebay', 'aliexpress', 'shein', 'temu', 'vinted', 'asos', 'zalando', 'mediaworld', 'unieuro', 'euronics', 'expert', 'trony', 'apple store', 'flying tiger', 'action']],
   ['Abbigliamento', ['zara', 'h&m', 'primark', 'nike', 'adidas', 'foot locker', 'ovs', 'uniqlo', 'bershka', 'pull&bear', 'stradivarius', 'calzedonia', 'intimissimi', 'jd sports', 'snipes']],
   ['Salute', ['farmacia', 'parafarmacia', 'medic', 'dentist', 'ospedale', 'sanitari', 'ottica', 'clinica', 'poliambulatorio']],
@@ -76,6 +81,8 @@ export function chiaveEsercente(descr) {
   const parole = s.split(' ').filter(p => p.length >= 2);
   return parole.slice(0, 2).join(' ') || s || '?';
 }
+// La stessa voce fissa scritta «PAYPAL *SPOTIFY» (Trade Republic) o «Spotify» (PayPal) è una serie sola.
+export const chiaveSerie = descr => chiaveEsercente(String(descr || '').replace(/^\s*(paypal|pp)\s*\*\s*(?=\S)/i, ''));
 export function nomeBello(descr) {
   const s = String(descr || '').replace(RX_ISIN, '').replace(/\s+/g, ' ').trim();
   return s.length > 40 ? s.slice(0, 38) + '…' : s;
@@ -86,6 +93,7 @@ export function nomeBello(descr) {
 // m.incerto = true: l'app non è sicura e può fare una domanda. m.perche = il motivo, in parole semplici.
 // daIntesa = nomi (chiavi) dei bonifici in entrata che si ripetono ogni mese prima di INIZIO_STIPENDIO.
 export function classifica(m, regole, regoleEntrate, daIntesa, mioNome) {
+  if (m.genere === 'paypal') return classificaPayPal(m, regole, regoleEntrate);
   if (m.genere && m.genere !== 'altro') return classificaTR(m, regole, regoleEntrate, daIntesa, mioNome);
   const testo = (m.tipo || '') + ' ' + (m.descr || '');
   const isin = (testo.match(RX_ISIN) || [])[1] || null;
@@ -122,6 +130,21 @@ export function classifica(m, regole, regoleEntrate, daIntesa, mioNome) {
     if (trovata) return esci('spesa', cat, `il nome contiene «${trovata[2].toLowerCase()}»`);
   }
   return esci('spesa', DA_CONTROLLARE, RX_BONIFICO.test(m.tipo || '') ? 'bonifico inviato: non so a cosa serve' : 'nome che non conosco', true);
+}
+
+// Righe del CSV di PayPal: nome vero del negozio. m.gemella = la stessa spesa vista da Trade Republic (se c'è).
+function classificaPayPal(m, regole, regoleEntrate) {
+  const esci = (gruppo, cat, perche, incerto = false) => { m.gruppo = gruppo; m.cat = cat; m.perche = perche; m.incerto = incerto; m.isin = null; return m; };
+  const g = m.gemella || {}, r = (m.importo > 0 ? regoleEntrate : regole) || {};
+  const scelta = m.catManuale || r[chiaveEsercente(m.descr)] || g.catManuale || (g.descr && r[chiaveEsercente(g.descr)]) || null;
+  if (scelta === TRASFERIMENTO) return esci('trasferimento', TRASFERIMENTO, 'lo hai detto tu');
+  if (scelta) return esci(m.importo > 0 ? 'entrata' : 'spesa', scelta, 'lo hai detto tu');
+  if (m.importo > 0) return m.rimborso ? esci('entrata', 'Rimborsi', 'rimborso arrivato su PayPal') : esci('entrata', 'Entrate varie', 'soldi ricevuti su PayPal', true);
+  if (m.persona) return esci('spesa', 'Bonifici inviati', 'soldi mandati a una persona con PayPal', true);
+  for (const [cat, rx] of RX_PAROLE) { const t = cat !== 'Contanti' && m.descr.match(rx); if (t) return esci('spesa', cat, `il nome contiene «${t[2].toLowerCase()}»`); }
+  const perMcc = categoriaMcc(g.mcc);
+  if (perMcc) return esci('spesa', perMcc, 'è il tipo di negozio scritto da Trade Republic');
+  return esci('spesa', DA_CONTROLLARE, 'nome che non conosco', true);
 }
 
 // Righe del CSV di Trade Republic: il tipo di operazione è scritto chiaro, non va indovinato.
@@ -219,27 +242,57 @@ export function schedaNegozio(movs, verso, k) {
 
 // ---------- domande ----------
 // Una domanda per nome (mai una per movimento). Le cifre minuscole viste una volta sola non valgono una domanda.
-// Dal 2026-12-09 (decisione di Otto) l'app NON chiede più nulla sui negozi: ciò che è incerto resta in «Da controllare».
-// L'interruttore serve solo alle prove e a un'eventuale domanda davvero importante in futuro (mai più di 1-2 a settimana).
-export const OPZIONI = { chiediNegozi: false, inizioDati: INIZIO_DATI };
-// Da quando parte l'analisi vera (abitudini, budget, avvisi, piano): prima l'app raccoglie e ordina soltanto.
-export const ANALISI_DAL = '2026-12-28';
-export const analisiAttiva = oggi => oggi >= ANALISI_DAL;
+// Dal 2026-12-29 (decisione di Otto, supera quella del 9/12) l'app chiede di nuovo la categoria dei negozi che non conosce:
+// una domanda alla volta, solo quando l'analisi è attiva, e la risposta vale per sempre per quel negozio.
+export const OPZIONI = { chiediNegozi: true, inizioDati: INIZIO_DATI };
+// Negozi che vendono di tutto: una risposta non può valere per sempre. Si chiede acquisto per acquisto, e solo da 50 € in su.
+const RX_DI_TUTTO = /amazon|amzn|\bebay\b|\btemu\b|aliexpress|alibaba|\bvinted\b|subito\.it/i;
+export const vendeDiTutto = descr => RX_DI_TUTTO.test(descr || '');
+const SOGLIA_SINGOLO = 50;
+// un movimento solo, nello stesso formato di una domanda
+export function schedaMovimento(movs, id) {
+  const m = movs.find(x => x.id === id); if (!m) return null;
+  return { id: 'mov|' + m.id, singolo: true, chiave: chiaveEsercente(m.descr), verso: versoDi(m), movs: [m], nome: nomeBello(m.descr), n: 1, totale: Math.abs(m.importo), da: m.data, a: m.data, attuale: m.cat, perche: m.perche };
+}
+// L'analisi vera (abitudini, budget, avvisi, piano) parte quando c'è un estratto che copre tutto dicembre 2026 (Otto, 29/12):
+// prima l'app raccoglie e ordina soltanto. «copre» = ultimo giorno dell'ultimo mese intero di quel file.
+export const analisiAttiva = stato => !!stato.demo || OPZIONI.inizioDati < '2026' || (stato.file || []).some(f => f.copre >= '2026-12-31');
+
+// ---------- solo mesi interi ----------
+// Regola di Otto (29/12/2026): di un estratto si tengono le spese dei mesi FINITI. Del mese ancora in corso (i primi giorni,
+// fino allo stipendio) si tiene solo lo stipendio: le altre righe arrivano col prossimo estratto, dal 1° all'ultimo giorno.
+export const fineMese = k => piuGiorni(piuMesi(k + '-01', 1, 1), -1);
+export function mesiInteri(movs, stato, oggi = oggiISO(), paypal = false) {
+  const mesi = [...new Set(movs.map(m => mese(m.data)))].sort(), aMeta = new Set([mese(oggi)]);
+  const ultimo = mesi[mesi.length - 1], fine = movs.reduce((a, m) => m.data > a ? m.data : a, '');
+  // file vecchio, caricato in ritardo: finisce nei primi giorni di un mese (anche quello è a metà)
+  if (!paypal && mesi.length > 1 && ultimo < mese(oggi) && Number(fine.slice(8, 10)) <= 10) aMeta.add(ultimo);
+  const intero = m => mese(m.data) < mese(oggi) && !aMeta.has(mese(m.data)), datore = datoreDi(stato);
+  const stipendio = m => m.importo > 0 && !paypal && delDatore(m, datore);
+  const tieni = movs.filter(m => intero(m) || stipendio(m)), interi = mesi.filter(k => k < mese(oggi) && !aMeta.has(k));
+  const lasciati = movs.filter(m => !intero(m) && !stipendio(m));
+  return { tieni, lasciati, intero, copre: interi.length ? fineMese(interi[interi.length - 1]) : null, mesiAMeta: [...new Set(lasciati.map(m => mese(m.data)))].sort(), stipendio: movs.filter(m => !intero(m) && stipendio(m)) };
+}
 export function domande(movs) {
   if (!OPZIONI.chiediNegozi) return [];
-  const g = new Map();
+  const g = new Map(), singoli = [];
   for (const m of movs) {
-    if (!m.incerto || m.fonte === 'manuale' || m.catManuale) continue;
+    if (m.fonte === 'manuale' || m.catManuale || m.rada) continue;
+    if (m.gruppo === 'spesa' && vendeDiTutto(m.descr)) {
+      if (-m.importo >= SOGLIA_SINGOLO && ['Acquisti', DA_CONTROLLARE].includes(m.cat)) singoli.push(schedaMovimento([m], m.id));
+      continue;
+    }
+    if (!m.incerto) continue;
     const verso = m.importo > 0 ? 'entrata' : 'spesa';
     const k = chiaveEsercente(m.descr), id = verso + '|' + k;
     if (!g.has(id)) g.set(id, { id, chiave: k, verso, movs: [] });
     g.get(id).movs.push(m);
   }
-  return [...g.values()].map(d => {
+  return [...singoli, ...[...g.values()].map(d => {
     const l = d.movs.sort((a, b) => a.data < b.data ? -1 : 1), u = l[l.length - 1];
     return { ...d, nome: nomeBello(u.descr), n: l.length, totale: somma(l.map(m => Math.abs(m.importo))), da: l[0].data, a: u.data, attuale: u.cat, perche: u.perche,
       puoIntesa: l[0].data < INIZIO_STIPENDIO, puoStipendio: u.data >= INIZIO_STIPENDIO };
-  }).filter(d => d.n > 1 || d.totale >= 10).sort((a, b) => b.totale - a.totale);
+  }).filter(d => d.n > 1 || d.totale >= 10)].sort((a, b) => b.totale - a.totale);
 }
 
 // ---------- stipendio ----------
@@ -304,7 +357,7 @@ export function trovaFisse(movs, fineDati) {
   const gruppi = new Map();
   for (const m of movs) {
     if (m.gruppo !== 'spesa' || m.cat === 'Contanti') continue;
-    const k = chiaveEsercente(m.descr); if (!gruppi.has(k)) gruppi.set(k, []); gruppi.get(k).push(m);
+    const k = chiaveSerie(m.descr); if (!gruppi.has(k)) gruppi.set(k, []); gruppi.get(k).push(m);
   }
   const out = [];
   for (const [k, lista0] of gruppi) {
@@ -353,7 +406,7 @@ export function scadenzeTra(fisse, da, a) {
 
 // ---------- spese insolite ----------
 export function speseInsolite(movs, fineDati, giorni = 30, chiaviFisse = new Set()) {
-  const spese = movs.filter(m => m.gruppo === 'spesa' && !chiaviFisse.has(chiaveEsercente(m.descr)));
+  const spese = movs.filter(m => m.gruppo === 'spesa' && !chiaviFisse.has(chiaveSerie(m.descr)));
   const inizio = piuGiorni(fineDati, -giorni);
   const out = [];
   const viste = new Map(); // esercente -> prima data
@@ -507,14 +560,14 @@ export function saldoIniziale(reali) {
   reali.forEach((m, i) => { if (m.saldo != null) { iUltima = i; if (m.data < OPZIONI.inizioDati) iPrima = i; } });
   if (iPrima >= 0) {
     const m = reali[iPrima];
-    return { valore: m.saldo, data: m.data, come: `saldo scritto nell'estratto dopo l'ultima operazione del ${dataBreve(m.data)} (prima del 1° novembre)` };
+    return { valore: m.saldo, data: m.data, come: `saldo scritto nell'estratto dopo l'ultima operazione del ${dataBreve(m.data)} (prima del ${INIZIO_TESTO})` };
   }
   if (iUltima >= 0) {
     const m = reali[iUltima];
     const dopo = reali.slice(0, iUltima + 1).filter(x => x.data >= OPZIONI.inizioDati);
     if (dopo.length) {
       const valore = (cent(m.saldo) - dopo.reduce((s, x) => s + cent(x.importo), 0)) / 100;
-      return { valore, data: OPZIONI.inizioDati, come: `ricavato: saldo finale del ${dataBreve(m.data)} (${euro(m.saldo)}) meno tutte le operazioni da novembre (${dopo.length})` };
+      return { valore, data: OPZIONI.inizioDati, come: `ricavato: saldo finale del ${dataBreve(m.data)} (${euro(m.saldo)}) meno le operazioni dal ${INIZIO_TESTO} (${dopo.length})` };
     }
   }
   return { valore: null, come: reali.length ? 'il file non riporta il saldo: non si può ricavare, lo puoi scrivere tu in «Home»' : 'nessun estratto caricato' };
@@ -525,7 +578,14 @@ export function analizza(stato, oggi = oggiISO()) {
   const movs = stato.movimenti;
   const daIntesa = bonificiRicorrenti(movs);
   const mio = nomeTitolare(stato);
-  for (const m of movs) classifica(m, stato.regole, stato.regoleEntrate, daIntesa, mio);
+  // la stessa spesa su PayPal e su Trade Republic: conta solo la riga PayPal, l'altra diventa un trasferimento
+  const { coppie, dubbi: doppie } = abbinaPayPal(movs, stato.rispostePayPal || {});
+  const pagate = new Set([...coppie.values()].map(m => m.id));
+  for (const m of movs) {
+    if (m.fonte === 'paypal') { const t = coppie.get(m.id); if (t) m.gemella = { id: t.id, data: t.data, descr: t.descr, mcc: t.mcc, catManuale: t.catManuale }; else delete m.gemella; }
+    classifica(m, stato.regole, stato.regoleEntrate, daIntesa, mio);
+    if (pagate.has(m.id)) Object.assign(m, { gruppo: 'trasferimento', cat: TRASFERIMENTO, incerto: false, perche: 'pagata con PayPal: è già contata nella riga PayPal' });
+  }
   // «Stipendio» è solo quello del datore di lavoro: una vecchia risposta su altri nomi vale come entrata normale
   for (const m of movs) if (m.gruppo === 'entrata' && m.cat === 'Stipendio' && !m.catManuale) m.cat = 'Entrate varie';
   const stip = trovaStipendio(movs, stato);
@@ -537,12 +597,16 @@ export function analizza(stato, oggi = oggiISO()) {
   const nasc = regolaNascosti(stato, tutti.filter(m => GRUPPI_POSIZIONE.has(m.gruppo)));
   for (const m of tutti) { if (GRUPPI_POSIZIONE.has(m.gruppo) && m.gruppo !== 'bonus' && nasc(m)) m.nascosto = true; else delete m.nascosto; }
   const movsInv = tutti.filter(m => !m.nascosto && (!inArchivio(m) || GRUPPI_POSIZIONE.has(m.gruppo))); // per gli investimenti contano anche gli acquisti prima del 1/11
-  const realiTutti = tutti.filter(m => m.fonte !== 'manuale');
-  const reali = dati.filter(m => m.fonte !== 'manuale');
+  // il conto è quello di Trade Republic: le righe PayPal non ne cambiano saldo e periodo
+  const realiTutti = tutti.filter(m => m.fonte !== 'manuale' && m.fonte !== 'paypal');
+  const reali = dati.filter(m => m.fonte !== 'manuale' && m.fonte !== 'paypal');
   const fineDati = realiTutti.length ? realiTutti[realiTutti.length - 1].data : null;
   const inizioDati = reali.length ? reali[0].data : null;
   // spese fisse: si individuano su tutto l'archivio (serve la storia per capire cosa si ripete); si mostrano solo quelle ancora attive
-  const fisse = trovaFisse(realiTutti, fineDati);
+  const fisse = trovaFisse(tutti.filter(m => m.fonte !== 'manuale'), fineDati);
+  // spese grosse che tornano ogni 2, 3, 6 o 12 mesi: si mettono da parte un po' al mese e non pesano sul budget del mese in cui si pagano
+  const grosse = speseGrosse(tutti, stato, fineDati, oggi);
+  for (const m of tutti) if (grosse.pagate.has(m.id)) m.rada = true; else delete m.rada;
   const mesi = perMese(dati);
   const inv = investimenti(movsInv, stato.investCorretto || {});
 
@@ -552,7 +616,7 @@ export function analizza(stato, oggi = oggiISO()) {
   const smi = stato.saldoManuale;
   if (si.valore == null && smi && smi.valore != null && smi.data) {
     const dopo = realiTutti.filter(x => x.data >= OPZIONI.inizioDati && x.data <= smi.data);
-    si = { valore: Math.round((smi.valore * 100) - dopo.reduce((t, x) => t + Math.round(x.importo * 100), 0)) / 100, data: OPZIONI.inizioDati, come: `ricavato dal saldo che hai scritto tu il ${dataBreve(smi.data)} (${euro(smi.valore)}) meno le operazioni da novembre (${dopo.length})` };
+    si = { valore: Math.round((smi.valore * 100) - dopo.reduce((t, x) => t + Math.round(x.importo * 100), 0)) / 100, data: OPZIONI.inizioDati, come: `ricavato dal saldo che hai scritto tu il ${dataBreve(smi.data)} (${euro(smi.valore)}) meno le operazioni dal ${INIZIO_TESTO} (${dopo.length})` };
   }
 
   // saldo
@@ -577,7 +641,7 @@ export function analizza(stato, oggi = oggiISO()) {
   // medie (ultimi 6 mesi completi con dati)
   const meseOggi = mese(oggi);
   const mesiCompleti = mesi.filter(r => r.mese < meseOggi && (!inizioDati || r.mese >= mese(OPZIONI.inizioDati)) && (!fineDati || r.mese < mese(fineDati) || fineDati >= piuGiorni(piuMesi(r.mese + '-01', 1, 1), -3))).slice(-6);
-  const fisseMese = somma(fisse.map(f => f.importo / f.mesiPasso));
+  const fisseMese = somma(fisse.filter(f => f.mesiPasso === 1).map(f => f.importo));
   const speseMedie = mesiCompleti.length ? somma(mesiCompleti.map(r => r.spese)) / mesiCompleti.length : 0;
   // le entrate si contano solo da novembre 2026: prima lo stipendio non passava da qui
   const mesiEntrate = mesiCompleti.filter(r => r.mese >= mese(INIZIO_STIPENDIO));
@@ -595,16 +659,16 @@ export function analizza(stato, oggi = oggiISO()) {
 
   // soldi per oggi
   const daQuando = fineDati && fineDati < oggi ? fineDati : oggi;
-  const scadenze = scadenzeTra(fisse, saldoNota.startsWith('scritto') ? oggi : daQuando, fineCiclo);
+  const scadenze = scadenzeTra(fisse.filter(f => f.mesiPasso === 1), saldoNota.startsWith('scritto') ? oggi : daQuando, fineCiclo);
   const fisseDaPagare = somma(scadenze.map(s => s.importo));
   let perGiorno = null, liberi = null;
-  if (saldo != null) { liberi = saldo - fisseDaPagare - risparmioMancante; perGiorno = Math.max(0, liberi) / giorniRimasti; }
+  if (saldo != null) { liberi = saldo - fisseDaPagare - risparmioMancante - grosse.daTenere; perGiorno = Math.max(0, liberi) / giorniRimasti; }
   const spesoOggi = -somma(dati.filter(m => m.data === oggi && m.gruppo === 'spesa').map(m => m.importo));
   const spesoCiclo = -somma(dati.filter(m => m.data >= inizioCiclo && m.data <= oggi && m.gruppo === 'spesa').map(m => m.importo));
 
-  return { movs: dati, tutti, archivio, movsInv, nasc, saldoIniz: si, stip, fisse, mesi, inv, saldo, saldoNota, saldoEstratto, dataSaldo, fineDati, inizioDati, inizioCiclo, fineCiclo, giorniRimasti, lungCiclo,
+  return { movs: dati, tutti, archivio, movsInv, nasc, saldoIniz: si, stip, fisse, grosse, mesi, inv, saldo, saldoNota, saldoEstratto, dataSaldo, fineDati, inizioDati, inizioCiclo, fineCiclo, giorniRimasti, lungCiclo,
     fisseMese, speseMedie, entrateMedie, investMedio, variabiliMedie, risparmioMese, risparmioSuggerito, messoDaParte, risparmioMancante,
-    scadenze, fisseDaPagare, perGiorno, liberi, spesoOggi, spesoCiclo, mesiCompleti, entrateNote, domande: domande(reali), oggi, inizioArchivio: archivio.length ? archivio[0].data : null };
+    scadenze, fisseDaPagare, perGiorno, liberi, spesoOggi, spesoCiclo, mesiCompleti, entrateNote, domande: analisiAttiva(stato) ? domande(dati) : [], doppie, coppie, pagate, copre: (stato.file || []).map(f => f.copre || '').sort().pop() || null, oggi, inizioArchivio: archivio.length ? archivio[0].data : null };
 }
 
 // Promemoria estratto (solo un promemoria, nessun accesso alla banca). Restituisce { testo } oppure null.
@@ -613,10 +677,10 @@ export function analizza(stato, oggi = oggiISO()) {
 // Sparisce da solo appena l'estratto e' caricato (si guarda l'ultima data letta).
 export function promemoriaEstratto(fineDati, oggi) {
   if (!fineDati || !oggi) return null;
-  if (giorniTra(fineDati, oggi) > 35) return { testo: `Dati fermi al ${dataBreve(fineDati)}: carica l'estratto` };
+  if (giorniTra(fineDati, oggi) > 45) return { testo: `Dati fermi al ${dataBreve(fineDati)}: carica l'estratto` };
   const ultimoScorso = piuGiorni(oggi.slice(0, 8) + '01', -1);
   if (Number(oggi.slice(8, 10)) >= 2 && fineDati < piuGiorni(ultimoScorso, -3))
-    return { testo: `Carica l'estratto di ${nomeMese(ultimoScorso.slice(0, 7)).split(' ')[0].toLowerCase()}` };
+    return { testo: `Quando arriva lo stipendio, carica l'estratto di ${nomeMese(ultimoScorso.slice(0, 7)).split(' ')[0].toLowerCase()}`, nuovo: true };
   return null;
 }
 // ---------- avvisi di oggi ----------
@@ -648,7 +712,7 @@ export function avvisiDiOggi(A, stato) {
     const budgetVariabile = Math.max(0, A.stip.importo - A.risparmioMese - A.fisseMese);
     const passati = Math.max(1, giorniTra(A.inizioCiclo, oggi) + 1);
     const atteso = budgetVariabile * passati / A.lungCiclo;
-    const spesoVariabile = A.spesoCiclo - somma(A.movs.filter(m => m.data >= A.inizioCiclo && m.gruppo === 'spesa' && A.fisse.some(f => f.chiave === chiaveEsercente(m.descr))).map(m => -m.importo));
+    const spesoVariabile = A.spesoCiclo - somma(A.movs.filter(m => m.data >= A.inizioCiclo && m.gruppo === 'spesa' && A.fisse.some(f => f.chiave === chiaveSerie(m.descr))).map(m => -m.importo));
     if (budgetVariabile > 0 && spesoVariabile > atteso * 1.2 && spesoVariabile - atteso > 30)
       out.push({ liv: 'attenzione', titolo: 'Stai spendendo più in fretta del previsto', testo: `In ${passati} giorni hai speso ${euro(spesoVariabile)} in spese non fisse; a questo punto del mese sarebbero ${euro(atteso)}.` });
   }

@@ -1,5 +1,18 @@
 [
  {
+  "ver": "1.24.0",
+  "il": "2026-12-29",
+  "cosa": [
+   "Mesi interi: segno le spese del mese finito e, dei primi giorni del mese nuovo, solo lo stipendio. I giorni ripetuti tra due estratti non contano due volte.",
+   "PayPal: ora leggo anche il suo file CSV. Le spese che ci sono sia su PayPal sia su Trade Republic le conto una volta sola; se ho un dubbio te lo chiedo.",
+   "Budget del mese, dal 1° all'ultimo giorno, calcolato sul tuo stipendio. Accanto a ogni voce c'è quanto pesa sullo stipendio.",
+   "Nuovo «Spese grosse»: assicurazione, bollo e quelle che tornano ogni 3, 6 o 12 mesi. Ti dico quanto mettere via ogni mese per arrivarci pronto.",
+   "Se non conosco un negozio te lo chiedo, una domanda alla volta: un tocco e me lo ricordo per sempre. Per Amazon e simili chiedo solo da 50 € in su.",
+   "Due categorie nuove: Carburante e Vizi (tabacco).",
+   "I conti partono dal 1° dicembre 2026: quello che c'è prima resta nell'Archivio."
+  ]
+ },
+ {
   "ver": "1.23.0",
   "il": "2026-12-27",
   "cosa": [

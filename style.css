@@ -538,3 +538,4 @@ ul.fisse li.fissa .mini{grid-column:1/-1}
 ul.budget-mini{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 ul.fisse li.fissa .apri-fissa>div{min-width:0;overflow-wrap:anywhere}
 ul.fisse li.fissa{min-width:0}
+.riga-si{display:flex;align-items:center;gap:.6em;min-height:44px}.riga-si input{width:22px;height:22px;flex:none}

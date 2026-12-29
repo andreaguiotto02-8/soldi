@@ -22,8 +22,9 @@ import * as FI from './fisse.js';
 import * as GR from './grosse.js';
 import * as CO from './contanti.js';
 import * as AZ from './amazon.js';
+import * as WI from './willy.js';
 
-export const VERSIONE = '1.26.0';
+export const VERSIONE = '1.27.0';
 // solo per le prove: spegne il taglio del 1/11/2026 (le prove usano estratti finti del 2025)
 if (new URLSearchParams(location.search).has('tutto')) M.OPZIONI.inizioDati = '0000-00-00';
 // Finché non c'è un estratto che copre tutto dicembre 2026 l'app raccoglie e ordina i dati senza giudizi (decisione di Otto, 29/12/2026).
@@ -56,7 +57,7 @@ let pulitiAvvio = 0, vecchiAvvio = 0;
   if (pulitiAvvio) { if (veri) stato.demo = false; try { localStorage.setItem(CHIAVE, JSON.stringify(stato)); } catch {} }
 })();
 function carica() { try { return Object.assign(vuoto(), JSON.parse(localStorage.getItem(CHIAVE)) || {}); } catch { return vuoto(); } }
-function salva() { try { localStorage.setItem(CHIAVE, JSON.stringify(stato)); return true; } catch (e) { avviso('Memoria del telefono piena: non riesco a salvare.'); return false; } }
+function salva() { try { localStorage.setItem(CHIAVE, JSON.stringify(stato)); totaliPerWilly(); return true; } catch (e) { avviso('Memoria del telefono piena: non riesco a salvare.'); return false; } }
 
 let A = null; // analisi corrente
 let meseScelto = null, filtroCat = '', ultimaCat = ''; // ultimaCat: la categoria dell'ultima spesa segnata (così basta un tocco in meno)
@@ -851,7 +852,17 @@ function ordiniAllAvvio() {
     salva(); if (!document.activeElement.matches('input, textarea, select')) disegna();
   }).catch(() => {});
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { prezziAllAvvio(); ordiniAllAvvio(); } });
+// totali per Willy: partono qualche secondo dopo l'ultimo cambiamento, solo con l'estratto vero di dicembre
+let attesaWilly = 0;
+function totaliPerWilly() {
+  clearTimeout(attesaWilly);
+  attesaWilly = setTimeout(() => {
+    if (stato.demo || inLettura || inSospeso) return;
+    const si = stato.impostazioni.willy !== false && A && analisi();
+    WI.manda(si ? WI.totali(A.mesi, A.copre, M.CATEGORIE.concat(M.DA_CONTROLLARE)) : {}).catch(() => {});
+  }, 4000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { prezziAllAvvio(); ordiniAllAvvio(); totaliPerWilly(); } });
 async function cercaTitolo(pos, testo) {
   ricerche[pos] = { testo, attesa: true }; disegna();
   ricerche[pos] = { testo, ...await TI.cerca(testo) }; disegna();
@@ -1314,9 +1325,13 @@ function pImpostazioni() {
       ? `<p class="piccolo">${M.nomeTitolare(stato) ? `I bonifici da e verso <b>${esc(M.nomeTitolare(stato))}</b> sono soldi tuoi spostati.` : 'Tocca il tuo nome: i bonifici da e verso quel nome non contano come entrate o spese.'}</p>${sceltaNome()}`
       : '<p class="piccolo">Qui sceglierai il tuo nome, quando l\'estratto avrà dei bonifici.</p><a class="btn" href="#dati">Vai a Dati</a>') +
     voce('archivio', 'Prezzi dal tuo PC (facoltativo)', corpoArchivio()) +
+    voce('willy', 'Willy', `<label class="riga-si"><input type="checkbox" data-willy ${imp.willy !== false ? 'checked' : ''}> <b>Willy può sapere i totali</b></label>
+      <p class="piccolo">Gli arriva solo <b>quanto hai speso per ogni categoria, mese per mese</b>, da dicembre 2026. Mai singole spese, negozi, saldo, stipendio o investimenti. Willy per rispondere usa Gemini di Google.</p>
+      <p class="nota">${!WI.collegamento() ? 'Su questo telefono non trovo Willy: per ora non parte niente.' : !analisi() ? 'Parte con l\'estratto di dicembre.' : WI.quando() ? 'Ultimo invio: ' + esc(new Date(WI.quando()).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })) + '.' : 'Ancora niente inviato.'} Se lo spegni, cancello anche quello che Willy sa già.</p>`) +
     voce('privacy', 'Privacy e limiti', `<ul class="punti">
-      <li>Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server e non manda i tuoi dati a nessuno (è bloccata anche tecnicamente: parla solo con il proprio sito, con Claude, con i siti dei prezzi (CoinPaprika e Alpha Vantage) e con il tuo archivio privato dei prezzi su GitHub).</li>
-      <li>Unica eccezione, solo se premi «Chiedi a Claude» in Investimenti: parte un riassunto di <b>soli totali arrotondati</b>, che puoi leggere prima. Niente movimenti, negozi, nomi o date.</li>
+      <li>Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server e non manda i tuoi movimenti a nessuno (è bloccata anche tecnicamente: parla solo con il proprio sito, con Claude, con i siti dei prezzi (CoinPaprika e Alpha Vantage), con il tuo archivio privato su GitHub e con Willy).</li>
+      <li>A <b>Willy</b> arrivano solo i totali di spesa per categoria e per mese. Puoi spegnerlo qui sopra.</li>
+      <li>Solo se premi «Chiedi a Claude» in Investimenti, parte un riassunto di <b>soli totali arrotondati</b>, che puoi leggere prima. Niente movimenti, negozi, nomi o date.</li>
       <li>L'app non entra nel conto e non muove soldi: legge solo il file che carichi tu.</li>
       <li>Niente notifiche sul telefono: gli avvisi li trovi nella <b>Home</b>, nella scheda «Da fare».</li>
       <li>Se hai crypto, in Investimenti il telefono legge i prezzi da CoinPaprika: chiede sempre lo stesso elenco di 14 crypto e non manda nulla di tuo (il sito vede solo la connessione).</li>
@@ -1781,6 +1796,7 @@ document.addEventListener('change', async e => {
     try { const d = JSON.parse(await t.files[0].text()); if (!Array.isArray(d.movimenti)) throw 0; stato = Object.assign(vuoto(), d); salva(); disegna(); avviso('Copia ripristinata.', prima); }
     catch { avviso('Questo file non è una copia di Soldi.'); }
   } else if (t.matches('[data-az-change="mese"]')) { meseScelto = t.value; filtroCat = ''; disegna(); }
+  else if (t.matches('[data-willy]')) { stato.impostazioni.willy = t.checked; salva(); avviso(t.checked ? 'Willy può sapere i totali.' : 'Spento: cancello i totali che Willy sapeva.'); }
   else if (t.matches('select[data-cat]')) conAnnulla(() => {
     const m = stato.movimenti.find(x => x.id === t.dataset.cat); if (!m) return;
     const k = M.chiaveEsercente(m.descr);
@@ -1975,5 +1991,5 @@ async function riceviCondivisi() {
 }
 riceviCondivisi();
 tutorialAllAvvio();
-prezziAllAvvio(); ordiniAllAvvio();
+prezziAllAvvio(); ordiniAllAvvio(); totaliPerWilly();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});

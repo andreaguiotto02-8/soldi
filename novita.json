@@ -1,5 +1,12 @@
 [
  {
+  "ver": "1.27.0",
+  "il": "2026-12-29",
+  "cosa": [
+   "Willy può sapere quanto spendi: gli arrivano solo i totali per categoria e per mese, a partire dall'estratto di dicembre. Mai singole spese, negozi, saldo o stipendio. Si spegne in Impostazioni → Willy."
+  ]
+ },
+ {
   "ver": "1.26.0",
   "il": "2026-12-29",
   "cosa": [

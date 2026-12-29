@@ -21,8 +21,9 @@ import { controllaTutto, periodiPerFonte } from './cifre.js';
 import * as FI from './fisse.js';
 import * as GR from './grosse.js';
 import * as CO from './contanti.js';
+import * as AZ from './amazon.js';
 
-export const VERSIONE = '1.25.0';
+export const VERSIONE = '1.26.0';
 // solo per le prove: spegne il taglio del 1/11/2026 (le prove usano estratti finti del 2025)
 if (new URLSearchParams(location.search).has('tutto')) M.OPZIONI.inizioDati = '0000-00-00';
 // Finché non c'è un estratto che copre tutto dicembre 2026 l'app raccoglie e ordina i dati senza giudizi (decisione di Otto, 29/12/2026).
@@ -517,7 +518,7 @@ function listaMov(l, conCategoria) {
   return `<ul class="movimenti">${l.map(m => `<li>
     <div><b>${esc(M.nomeBello(m.descr))}</b><small>${dataBreve(m.data)} · ${conCategoria && m.gruppo === 'spesa'
       ? `<select data-cat="${esc(m.id)}" aria-label="Categoria">${[...new Set([...(m.cat === M.DA_CONTROLLARE ? [M.DA_CONTROLLARE] : []), ...categorieSpesa(), M.TRASFERIMENTO, m.cat])].map(c => `<option ${c === m.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`
-      : esc(m.cat)}${m.fonte !== 'manuale' && notaDi(m) ? ' · «' + esc(notaDi(m)) + '»' : ''}${m.resto ? ' · <a href="#contanti">contanti</a>' : m.fonte === 'manuale' ? ' · scritta da te <button class="mini" data-az="togli" data-id="' + esc(m.id) + '">togli</button>' : ''}${m.gemella ? ' · PayPal' : ''}${conCategoria && m.gruppo === 'spesa' && m.importo <= -50 ? (m.rada ? ' · spesa grossa' : ` · <a class="mini" href="#grosse?mov=${encodeURIComponent(m.id)}">torna ogni tanto?</a>`) : ''}</small></div>
+      : esc(m.cat)}${m.fonte !== 'manuale' && notaDi(m) ? ' · «' + esc(notaDi(m)) + '»' : ''}${m.resto ? ' · <a href="#contanti">contanti</a>' : m.fonte === 'manuale' ? ' · scritta da te <button class="mini" data-az="togli" data-id="' + esc(m.id) + '">togli</button>' : ''}${m.gemella ? ' · PayPal' : ''}${m.comprato ? ' · ' + esc(AZ.nomeCorto(m.comprato)) : ''}${conCategoria && m.gruppo === 'spesa' && m.importo <= -50 ? (m.rada ? ' · spesa grossa' : ` · <a class="mini" href="#grosse?mov=${encodeURIComponent(m.id)}">torna ogni tanto?</a>`) : ''}</small></div>
     <span class="${m.importo > 0 && m.gruppo === 'entrata' ? 'verde' : ''}">${m.importo > 0 ? '+' : ''}${euro(m.importo)}</span></li>`).join('')}</ul>`;
 }
 
@@ -661,7 +662,7 @@ function comeDecido() {
       <li><b>Tasse e commissioni:</b> quando è scritto (imposta, commissione…).</li>
       <li><b>Parole note nel nome:</b> per esempio «Esselunga» è spesa alimentare, «Netflix» abbonamento, «Trenitalia» trasporti, «farmacia» salute.</li>
       <li>Se niente di questo si applica, resta in <b>«${M.DA_CONTROLLARE}»</b> e te lo chiedo, una domanda alla volta. La risposta vale per sempre per quel negozio.</li>
-      <li><b>Negozi che vendono di tutto</b> (per esempio Amazon): da 50 € in su ti chiedo ogni volta cosa hai comprato.</li>
+      <li><b>Negozi che vendono di tutto</b> (per esempio Amazon): se trovo l'ordine nelle tue mail leggo da lì cosa hai comprato; altrimenti da 50 € in su te lo chiedo.</li>
     </ol>
     <p class="nota">Sono regole semplici e possono sbagliare: per correggere cambia la categoria in «Spese». L'intelligenza artificiale non legge i tuoi movimenti.</p>`);
 }
@@ -843,7 +844,14 @@ function prezziAllAvvio() {
     if (P.aperte.some(p => p.crypto)) aggiornaPrezzi();
   } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) prezziAllAvvio(); });
+// ordini Amazon dall'archivio privato (solo se c'è la chiave): si aggiungono a quelli già sul telefono
+function ordiniAllAvvio() {
+  PR.ordiniAmazon().then(l => {
+    if (!l || stato.demo || inLettura || inSospeso || !AZ.unisci(stato, l)) return;
+    salva(); if (!document.activeElement.matches('input, textarea, select')) disegna();
+  }).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { prezziAllAvvio(); ordiniAllAvvio(); } });
 async function cercaTitolo(pos, testo) {
   ricerche[pos] = { testo, attesa: true }; disegna();
   ricerche[pos] = { testo, ...await TI.cerca(testo) }; disegna();
@@ -1967,5 +1975,5 @@ async function riceviCondivisi() {
 }
 riceviCondivisi();
 tutorialAllAvvio();
-prezziAllAvvio();
+prezziAllAvvio(); ordiniAllAvvio();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});

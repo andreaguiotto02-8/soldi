@@ -71,6 +71,18 @@ export function salvati() {
   try { return JSON.parse(localStorage.getItem(CHIAVE)) || {}; } catch { return {}; }
 }
 
+// Gli ordini Amazon (nome e prezzo dei prodotti) stanno nello stesso archivio privato: li prepara un programma senza IA dalle mail di Otto.
+export const ORDINI = 'https://api.github.com/repos/andreaguiotto02-8/soldi-prezzi/contents/ordini-amazon.json';
+let ultimiOrdini = 0;
+export async function ordiniAmazon(chiave = chiaveArchivio(), prendi = (...a) => fetch(...a)) {
+  if (!chiave || Date.now() - ultimiOrdini < OGNI_MS) return null;
+  ultimiOrdini = Date.now();
+  try {
+    const r = await prendi(ORDINI, { headers: { Authorization: `Bearer ${chiave}`, Accept: 'application/vnd.github.raw+json' }, cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit' });
+    return r.ok ? (await r.json()).ordini || null : null;
+  } catch { return null; }
+}
+
 let ultimoTentativo = 0, inCorso = false;
 // Legge i prezzi al massimo ogni 15 minuti. true = ci sono prezzi nuovi.
 export async function aggiorna() {

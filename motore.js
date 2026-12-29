@@ -2,6 +2,7 @@
 // Tutto gira nel browser: nessun dato esce dal telefono.
 'use strict';
 import { mesiContanti, righeResto } from './contanti.js';
+import { abbinaAmazon, categoriaProdotti } from './amazon.js';
 import { categoriaMcc, nomeNormale, indovinaNome } from './trcsv.js';
 import { delDatore, dividiBonifici, giornoTipico } from './stipendio.js';
 import { abbinaPayPal } from './paypal.js';
@@ -279,7 +280,7 @@ export function domande(movs) {
   if (!OPZIONI.chiediNegozi) return [];
   const g = new Map(), singoli = [];
   for (const m of movs) {
-    if (m.fonte === 'manuale' || m.catManuale || m.rada) continue;
+    if (m.fonte === 'manuale' || m.catManuale || m.rada || m.comprato) continue;
     if (m.gruppo === 'spesa' && vendeDiTutto(m.descr)) {
       if (-m.importo >= SOGLIA_SINGOLO && ['Acquisti', DA_CONTROLLARE].includes(m.cat)) singoli.push(schedaMovimento([m], m.id));
       continue;
@@ -588,6 +589,13 @@ export function analizza(stato, oggi = oggiISO()) {
     if (m.fonte === 'paypal') { const t = coppie.get(m.id); if (t) m.gemella = { id: t.id, data: t.data, descr: t.descr, mcc: t.mcc, catManuale: t.catManuale }; else delete m.gemella; }
     classifica(m, stato.regole, stato.regoleEntrate, daIntesa, mio);
     if (pagate.has(m.id)) Object.assign(m, { gruppo: 'trasferimento', cat: TRASFERIMENTO, incerto: false, perche: 'pagata con PayPal: è già contata nella riga PayPal' });
+  }
+  // pagamenti Amazon collegati agli ordini: si sa cosa si è comprato, quindi niente domanda
+  const comprati = abbinaAmazon(movs, stato.ordiniAmazon);
+  for (const m of movs) {
+    const l = comprati.get(m.id); if (!l) { delete m.comprato; continue; }
+    m.comprato = l;
+    if (m.gruppo === 'spesa' && !m.catManuale && ['Acquisti', DA_CONTROLLARE].includes(m.cat)) Object.assign(m, { cat: categoriaProdotti(l), incerto: false, perche: 'letto dalla mail del tuo ordine Amazon' });
   }
   // «Stipendio» è solo quello del datore di lavoro: una vecchia risposta su altri nomi vale come entrata normale
   for (const m of movs) if (m.gruppo === 'entrata' && m.cat === 'Stipendio' && !m.catManuale) m.cat = 'Entrate varie';

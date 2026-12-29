@@ -1,6 +1,7 @@
 // Motore dell'app Soldi: categorie, stipendio, spese fisse, avvisi, calcoli.
 // Tutto gira nel browser: nessun dato esce dal telefono.
 'use strict';
+import { mesiContanti, righeResto } from './contanti.js';
 import { categoriaMcc, nomeNormale, indovinaNome } from './trcsv.js';
 import { delDatore, dividiBonifici, giornoTipico } from './stipendio.js';
 import { abbinaPayPal } from './paypal.js';
@@ -127,6 +128,7 @@ export function classifica(m, regole, regoleEntrate, daIntesa, mioNome) {
   if (RX_TASSE.test(testo) && !/carta|card/i.test(m.tipo || '')) return esci('spesa', 'Tasse e commissioni', 'è scritto che è una tassa o commissione');
   for (const [cat, rx] of RX_PAROLE) {
     const trovata = (m.descr || '').match(rx) || (cat === 'Contanti' ? testo.match(rx) : null);
+    if (trovata && cat === 'Contanti') return esci('prelievo', 'Contanti', 'prelievo di contanti: non è una spesa');
     if (trovata) return esci('spesa', cat, `il nome contiene «${trovata[2].toLowerCase()}»`);
   }
   return esci('spesa', DA_CONTROLLARE, RX_BONIFICO.test(m.tipo || '') ? 'bonifico inviato: non so a cosa serve' : 'nome che non conosco', true);
@@ -576,6 +578,7 @@ export function saldoIniziale(reali) {
 // ---------- analisi completa ----------
 export function analizza(stato, oggi = oggiISO()) {
   const movs = stato.movimenti;
+  for (let i = movs.length - 1; i >= 0; i--) if (movs[i].resto) movs.splice(i, 1); // «Contanti non segnati» si ricalcola sempre
   const daIntesa = bonificiRicorrenti(movs);
   const mio = nomeTitolare(stato);
   // la stessa spesa su PayPal e su Trade Republic: conta solo la riga PayPal, l'altra diventa un trasferimento
@@ -589,6 +592,8 @@ export function analizza(stato, oggi = oggiISO()) {
   // «Stipendio» è solo quello del datore di lavoro: una vecchia risposta su altri nomi vale come entrata normale
   for (const m of movs) if (m.gruppo === 'entrata' && m.cat === 'Stipendio' && !m.catManuale) m.cat = 'Entrate varie';
   const stip = trovaStipendio(movs, stato);
+  const contanti = mesiContanti(movs, stato.conteContanti, (stato.file || []).map(f => f.copre || '').sort().pop() || null);
+  movs.push(...righeResto(contanti));
   movs.sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : (a.ord || 0) - (b.ord || 0));
   const tutti = movs; // tutto quello che c'è sul telefono (banca dati)
   const archivio = tutti.filter(inArchivio);
@@ -622,7 +627,7 @@ export function analizza(stato, oggi = oggiISO()) {
   // saldo
   let saldoEstratto = null, dataSaldo = null;
   for (let i = realiTutti.length - 1; i >= 0; i--) if (realiTutti[i].saldo != null) { saldoEstratto = realiTutti[i].saldo; dataSaldo = realiTutti[i].data; break; }
-  const manuali = dati.filter(m => m.fonte === 'manuale');
+  const manuali = dati.filter(m => m.fonte === 'manuale' && !m.contanti); // i contanti sono già usciti dal conto col prelievo
   let saldo = null, saldoNota = '';
   const sm = stato.saldoManuale;
   if (sm && (!dataSaldo || sm.data >= dataSaldo)) {
@@ -668,7 +673,7 @@ export function analizza(stato, oggi = oggiISO()) {
 
   return { movs: dati, tutti, archivio, movsInv, nasc, saldoIniz: si, stip, fisse, grosse, mesi, inv, saldo, saldoNota, saldoEstratto, dataSaldo, fineDati, inizioDati, inizioCiclo, fineCiclo, giorniRimasti, lungCiclo,
     fisseMese, speseMedie, entrateMedie, investMedio, variabiliMedie, risparmioMese, risparmioSuggerito, messoDaParte, risparmioMancante,
-    scadenze, fisseDaPagare, perGiorno, liberi, spesoOggi, spesoCiclo, mesiCompleti, entrateNote, domande: analisiAttiva(stato) ? domande(dati) : [], doppie, coppie, pagate, copre: (stato.file || []).map(f => f.copre || '').sort().pop() || null, oggi, inizioArchivio: archivio.length ? archivio[0].data : null };
+    scadenze, fisseDaPagare, perGiorno, liberi, spesoOggi, spesoCiclo, mesiCompleti, entrateNote, domande: analisiAttiva(stato) ? domande(dati) : [], doppie, coppie, pagate, contanti, copre: (stato.file || []).map(f => f.copre || '').sort().pop() || null, oggi, inizioArchivio: archivio.length ? archivio[0].data : null };
 }
 
 // Promemoria estratto (solo un promemoria, nessun accesso alla banca). Restituisce { testo } oppure null.

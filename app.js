@@ -20,8 +20,9 @@ import * as TI from './titoli.js';
 import { controllaTutto, periodiPerFonte } from './cifre.js';
 import * as FI from './fisse.js';
 import * as GR from './grosse.js';
+import * as CO from './contanti.js';
 
-export const VERSIONE = '1.24.0';
+export const VERSIONE = '1.25.0';
 // solo per le prove: spegne il taglio del 1/11/2026 (le prove usano estratti finti del 2025)
 if (new URLSearchParams(location.search).has('tutto')) M.OPZIONI.inizioDati = '0000-00-00';
 // Finché non c'è un estratto che copre tutto dicembre 2026 l'app raccoglie e ordina i dati senza giudizi (decisione di Otto, 29/12/2026).
@@ -109,8 +110,8 @@ const SEZIONI = [
 // «Fisse» è una scheda dentro Spese: la voce Spese resta accesa
 const SOTTO = { fisse: 'spese', fissa: 'spese' };
 // pagine secondarie: freccia «Indietro» in alto a sinistra, che porta qui
-const GENITORE = { budget: 'altro', impara: 'altro', domande: 'altro', obiettivi: 'altro', archivio: 'altro', dati: 'altro', impostazioni: 'altro', novita: 'altro', nascosti: 'altro', grosse: 'altro', doppie: 'oggi', cifre: 'oggi', spendere: 'oggi', controlla: 'oggi', fissa: 'fisse' };
-const TITOLI = { oggi: 'Home', spese: 'Spese', fisse: 'Spese fisse', investimenti: 'Investimenti', altro: 'Altro', budget: 'Budget', impara: 'Impara', domande: 'Domande', obiettivi: 'Obiettivi', archivio: 'Archivio', dati: 'Dati', impostazioni: 'Impostazioni', novita: 'Novità', cifre: 'Da controllare', spendere: 'Quanto posso spendere', controlla: 'Da controllare', fissa: 'Spesa fissa', nascosti: 'Titoli nascosti', grosse: 'Spese grosse', doppie: 'È la stessa spesa?' };
+const GENITORE = { budget: 'altro', impara: 'altro', domande: 'altro', obiettivi: 'altro', archivio: 'altro', dati: 'altro', impostazioni: 'altro', novita: 'altro', nascosti: 'altro', grosse: 'altro', contanti: 'oggi', doppie: 'oggi', cifre: 'oggi', spendere: 'oggi', controlla: 'oggi', fissa: 'fisse' };
+const TITOLI = { oggi: 'Home', spese: 'Spese', fisse: 'Spese fisse', investimenti: 'Investimenti', altro: 'Altro', budget: 'Budget', impara: 'Impara', domande: 'Domande', obiettivi: 'Obiettivi', archivio: 'Archivio', dati: 'Dati', impostazioni: 'Impostazioni', novita: 'Novità', cifre: 'Da controllare', spendere: 'Quanto posso spendere', controlla: 'Da controllare', fissa: 'Spesa fissa', nascosti: 'Titoli nascosti', grosse: 'Spese grosse', contanti: 'Contanti', doppie: 'È la stessa spesa?' };
 // Arrivati toccando un blocco della Home (Investimenti, Fisse…): in alto c'è «Indietro» che riporta alla Home.
 let tornaA = null; // { da, a }
 const genitoreDi = v => GENITORE[v] || (tornaA && tornaA.a === v ? tornaA.da : null);
@@ -126,7 +127,7 @@ function disegnaMenu(v) {
 let ultimaVista = '';
 export function disegna() {
   const pagine = { fisse: pFisse, budget: pBudget, impara: pImpara, oggi: pOggi, spese: pSpese, domande: pDomande, investimenti: pInvestimenti, obiettivi: pObiettivi, archivio: pArchivio, dati: pDati, altro: pAltro, impostazioni: pImpostazioni, novita: pNovita, cifre: pCifre,
-    spendere: pSpendere, controlla: pControlla, fissa: pFissa, nascosti: pNascosti, grosse: pGrosse, doppie: pDoppie };
+    spendere: pSpendere, controlla: pControlla, fissa: pFissa, nascosti: pNascosti, grosse: pGrosse, contanti: pContanti, doppie: pDoppie };
   const v = pagine[vista()] ? vista() : 'oggi';
   if (v === 'novita') { try { localStorage.setItem(CHIAVE_NOVITA, VERSIONE); } catch {} }
   controllaDati();
@@ -236,6 +237,7 @@ function tessereHome() {
     ${bottoneCarica('<span class="ico" aria-hidden="true">📄</span><span>Carica estratto</span><small>una volta al mese</small>', 'tessera pri larga')}
     <a class="tessera" href="#spese" data-da="oggi"><span class="ico" aria-hidden="true">🧾</span><span>Spese</span><small>${r ? nomeMese(r.mese).split(' ')[0] + ': ' + grande(r.spese) : 'mese per mese'}</small>${FRECCIA}</a>
     <a class="tessera" href="#investimenti" data-da="oggi"><span class="ico" aria-hidden="true">📈</span><span>Quanto ho investito</span><small>${P.investito ? grande(P.investito) : 'nessun acquisto letto'}</small>${FRECCIA}</a>
+    <a class="tessera larga" href="#contanti" data-da="oggi"><span class="ico" aria-hidden="true">💶</span><span>Contanti</span><small>segna una spesa in due tocchi</small>${FRECCIA}</a>
     <a class="tessera larga" href="#fisse" data-da="oggi"><span class="ico" aria-hidden="true">📅</span><span>Spese fisse al mese</span><small>${nF ? grande(F.totaleMese) + ' · ' + (nF === 1 ? '1 voce' : nF + ' voci') : F.forse.length ? (F.forse.length === 1 ? '1 possibile' : F.forse.length + ' possibili') + ', da guardare' : 'abbonamenti, bollette, rate'}</small>${FRECCIA}</a>
   </div>`;
 }
@@ -256,6 +258,8 @@ function coseDaControllare() {
   const nd = esitoCifre.domande.filter(x => !cifreDopo.has(x.id)).length;
   if (nd) v.push(['cifre', nd === 1 ? '1 cifra da controllare' : nd + ' cifre da controllare', 'Controlla']);
   if (A.doppie.length) v.push(['doppie', A.doppie.length === 1 ? '1 spesa forse doppia' : A.doppie.length + ' spese forse doppie', 'Rispondi']);
+  const cont = analisi() && A.contanti.find(x => !x.detto);
+  if (cont) v.push(['contanti', `Quanti contanti ti sono rimasti a fine ${nomeMese(cont.mese).split(' ')[0].toLowerCase()}?`, 'Rispondi']);
   if (analisi() && !stato.demo) {
     const daMettere = A.movs.filter(m => m.gruppo === 'spesa' && m.cat === M.DA_CONTROLLARE).length;
     if (daMettere && !A.domande.length) v.push(['spese', daMettere === 1 ? '1 spesa senza categoria' : daMettere + ' spese senza categoria', 'Scegli la categoria']);
@@ -410,6 +414,31 @@ function pGrosse() {
 
 // ---------- LA STESSA SPESA SU PAYPAL E TRADE REPUBLIC? ----------
 // Solo i casi dubbi, uno alla volta. Quelli sicuri si uniscono da soli.
+// ---------- CONTANTI ----------
+let importoContanti = '';
+function pContanti() {
+  const nomeM = k => nomeMese(k).split(' ')[0].toLowerCase(), daDire = analisi() && A.contanti.find(x => !x.detto), rip = CO.ripetibili(stato.movimenti);
+  const questo = stato.movimenti.filter(m => m.contanti && !m.resto && M.mese(m.data) >= M.mese(A.oggi)).sort((a, b) => b.il - a.il);
+  const conto = x => [x.inizio ? `avevi ${euro(x.inizio)}` : '', x.prelevati ? `prelevati ${euro(x.prelevati)}` : '', x.segnati ? `segnati ${euro(x.segnati)}` : ''].filter(Boolean).join(' · ');
+  const domanda = daDire ? scheda('Una domanda', `<p><b>Quanti contanti ti erano rimasti a fine ${nomeM(daDire.mese)}?</b></p><p class="piccolo">${maiuscolaPrima(conto(daDire))}. Va bene anche circa.</p>
+    <form data-form="contanti-resto" data-mese="${daDire.mese}" class="form in-linea"><label>Rimasti (€)<input name="resto" inputmode="decimal" required placeholder="${daDire.atteso.toFixed(0)}"></label><button class="btn pri">Salva</button></form>
+    ${bt('contanti-zero', 'Niente, spesi tutti', `data-mese="${daDire.mese}"`)}<p class="nota">Quello che manca lo segno come «Contanti non segnati».</p>`, 'evidenza') : '';
+  const fatti = A.contanti.filter(x => x.detto).reverse();
+  return domanda + scheda('Ho speso in contanti', `<form data-form="contanti" class="form"><button name="voce" value="" hidden></button><label>Quanto (€)<input name="importo" inputmode="decimal" required placeholder="6" value="${esc(importoContanti)}" autocomplete="off"></label>
+      <p class="piccolo">Poi tocca per cosa: è già segnata.</p>
+      <div class="scelte">${CO.VOCI.map(([c, n]) => `<button class="btn" name="voce" value="${esc(c)}|${esc(n)}">${esc(n)}</button>`).join('')}</div></form>
+      ${rip.length ? `<p class="piccolo">Di nuovo la stessa:</p><div class="scelte">${rip.map(m => bt('contanti-ripeti', `${esc(m.descr)} ${euro(-m.importo)}`, `data-id="${esc(m.id)}"`)).join('')}</div>` : ''}`)
+    + (questo.length ? scheda('Segnati questo mese', `${riga('In tutto', euro(-questo.reduce((s, m) => s + m.importo, 0)))}<ul class="movimenti">${questo.map(m => `<li><div><b>${esc(m.descr)}</b><small>${dataLunga(m.data)} · ${esc(m.cat || m.catManuale)}</small></div><span>${euro(-m.importo)} ${bt('togli', 'togli', `data-id="${esc(m.id)}"`, 'mini')}</span></li>`).join('')}</ul>`) : '')
+    + (fatti.length ? scheda('Mesi chiusi', `<ul class="movimenti">${fatti.map(x => `<li><div><b>${esc(nomeMese(x.mese))}</b><small>${conto(x)} · rimasti ${euro(x.resto)}${x.mancano ? ' · <b>non segnati ' + euro(x.mancano) + '</b>' : x.inPiu ? ' (più del previsto: va bene così)' : ''}</small></div><span>${bt('contanti-cambia', 'cambia', `data-mese="${x.mese}"`, 'mini')}</span></li>`).join('')}</ul>`) : '')
+    + '<p class="nota">Il prelievo va nel portafoglio, non tra le spese. Non serve segnare tutto: a fine mese ti chiedo quanto è rimasto e il conto torna.</p>';
+}
+const maiuscolaPrima = s => s.charAt(0).toUpperCase() + s.slice(1);
+function segnaContanti(importo, cat, nome) {
+  stato.movimenti.push({ id: 'con-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), data: M.oggiISO(), importo: -Math.round(Math.abs(importo) * 100) / 100, descr: nome, tipo: 'contanti', saldo: null, fonte: 'manuale', contanti: true, catManuale: cat, il: Date.now(), ord: 1e9 });
+  importoContanti = ''; salva(); disegna(); avviso(`Segnata: ${nome}, ${euro(Math.abs(importo))}.`);
+}
+function rispostaContanti(mese, valore) { stato.conteContanti = Object.assign({}, stato.conteContanti, { [mese]: valore }); if (valore == null) delete stato.conteContanti[mese]; salva(); disegna(); }
+
 function pDoppie() {
   const l = A.doppie, x = l[0];
   if (!x) return statoVuoto('✅', 'Nessuna spesa doppia.', 'Quelle uguali su PayPal e Trade Republic le ho contate una volta sola.', { tasto: '<a class="btn grande" href="#oggi">Torna alla Home</a>' });
@@ -455,16 +484,16 @@ function giornoPerGiorno() {
   // saldo a fine giornata, ultimi 60 giorni
   const perGiorno = new Map();
   let saldo = null;
-  const conSaldo = A.movs.filter(m => m.saldo != null || m.fonte === 'manuale');
+  const conSaldo = A.movs.filter(m => m.saldo != null || (m.fonte === 'manuale' && !m.contanti));
   if (!conSaldo.length) return '';
   const punti = [], spese = [];
   let i = 0; const movs = A.movs;
   // saldo prima dell'inizio
-  for (const m of movs) { if (m.data >= inizio) break; if (m.saldo != null) saldo = m.saldo; else if (m.fonte === 'manuale' && saldo != null) saldo += m.importo; }
+  for (const m of movs) { if (m.data >= inizio) break; if (m.saldo != null) saldo = m.saldo; else if (m.fonte === 'manuale' && !m.contanti && saldo != null) saldo += m.importo; }
   for (let d = inizio; d <= fine; d = M.piuGiorni(d, 1)) {
     let speso = 0;
-    for (const m of movs) if (m.data === d) { if (m.saldo != null) saldo = m.saldo; else if (m.fonte === 'manuale' && saldo != null) saldo += m.importo; if (m.gruppo === 'spesa') speso += -m.importo; }
-    if (saldo != null && (!A.fineDati || d <= A.fineDati || movs.some(m => m.fonte === 'manuale' && m.data <= d))) punti.push({ e: dataBreve(d), v: saldo });
+    for (const m of movs) if (m.data === d) { if (m.saldo != null) saldo = m.saldo; else if (m.fonte === 'manuale' && !m.contanti && saldo != null) saldo += m.importo; if (m.gruppo === 'spesa') speso += -m.importo; }
+    if (saldo != null && (!A.fineDati || d <= A.fineDati || movs.some(m => m.fonte === 'manuale' && !m.contanti && m.data <= d))) punti.push({ e: dataBreve(d), v: saldo });
     spese.push({ e: dataBreve(d), ec: '', v: speso });
     i++;
   }
@@ -488,7 +517,7 @@ function listaMov(l, conCategoria) {
   return `<ul class="movimenti">${l.map(m => `<li>
     <div><b>${esc(M.nomeBello(m.descr))}</b><small>${dataBreve(m.data)} · ${conCategoria && m.gruppo === 'spesa'
       ? `<select data-cat="${esc(m.id)}" aria-label="Categoria">${[...new Set([...(m.cat === M.DA_CONTROLLARE ? [M.DA_CONTROLLARE] : []), ...categorieSpesa(), M.TRASFERIMENTO, m.cat])].map(c => `<option ${c === m.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`
-      : esc(m.cat)}${m.fonte !== 'manuale' && notaDi(m) ? ' · «' + esc(notaDi(m)) + '»' : ''}${m.fonte === 'manuale' ? ' · scritta da te <button class="mini" data-az="togli" data-id="' + esc(m.id) + '">togli</button>' : ''}${m.gemella ? ' · PayPal' : ''}${conCategoria && m.gruppo === 'spesa' && m.importo <= -50 ? (m.rada ? ' · spesa grossa' : ` · <a class="mini" href="#grosse?mov=${encodeURIComponent(m.id)}">torna ogni tanto?</a>`) : ''}</small></div>
+      : esc(m.cat)}${m.fonte !== 'manuale' && notaDi(m) ? ' · «' + esc(notaDi(m)) + '»' : ''}${m.resto ? ' · <a href="#contanti">contanti</a>' : m.fonte === 'manuale' ? ' · scritta da te <button class="mini" data-az="togli" data-id="' + esc(m.id) + '">togli</button>' : ''}${m.gemella ? ' · PayPal' : ''}${conCategoria && m.gruppo === 'spesa' && m.importo <= -50 ? (m.rada ? ' · spesa grossa' : ` · <a class="mini" href="#grosse?mov=${encodeURIComponent(m.id)}">torna ogni tanto?</a>`) : ''}</small></div>
     <span class="${m.importo > 0 && m.gruppo === 'entrata' ? 'verde' : ''}">${m.importo > 0 ? '+' : ''}${euro(m.importo)}</span></li>`).join('')}</ul>`;
 }
 
@@ -1492,7 +1521,7 @@ function salvaRisultati(risultati, errori, prima) {
     stato.movimenti = stato.movimenti.filter(m => !((m.fonte === 'pdf' || m.fonte === 'csv') && ((m.lv || 0) < LETTORE || (r.info.trcsv && !m.genere)) && m.data >= r.da && m.data <= al));
     sostituiti += n0 - stato.movimenti.length;
     // le spese segnate a mano nei giorni coperti dal file ora sono nel file: si tolgono (quelle in contanti nel file non ci sono: restano)
-    stato.movimenti = stato.movimenti.filter(m => !(m.fonte === 'manuale' && m.catManuale !== 'Contanti' && m.data >= r.da && m.data <= al));
+    stato.movimenti = stato.movimenti.filter(m => !(m.fonte === 'manuale' && !m.contanti && m.catManuale !== 'Contanti' && m.data >= r.da && m.data <= al));
   }
   const ids = new Set(stato.movimenti.map(m => m.id));
   const ordBase = stato.movimenti.reduce((mx, m) => Math.max(mx, m.ord || 0), 0) + 1;
@@ -1656,6 +1685,9 @@ function azioneClick(b) {
   }
   if (az.startsWith('bud-')) azioneBudget(az, b.dataset.id);
   else if (az === 'doppia-si' || az === 'doppia-no') { stato.rispostePayPal = Object.assign({}, stato.rispostePayPal, { [b.dataset.pp]: { tr: b.dataset.tr, si: az === 'doppia-si' } }); salva(); disegna(); }
+  else if (az === 'contanti-ripeti') { const m = stato.movimenti.find(x => x.id === b.dataset.id); if (m) segnaContanti(m.importo, m.catManuale, m.descr); }
+  else if (az === 'contanti-zero') rispostaContanti(b.dataset.mese, 0);
+  else if (az === 'contanti-cambia') rispostaContanti(b.dataset.mese, null);
   else if (az === 'grossa-si') { stato.grosseSi = Object.assign({}, stato.grosseSi, { [b.dataset.k]: true }); salva(); disegna(); }
   else if (az === 'grossa-no') { stato.grosseChieste = Object.assign({}, stato.grosseChieste, { [b.dataset.k]: true }); salva(); disegna(); }
   else if (az === 'grossa-togli') {
@@ -1756,6 +1788,7 @@ document.addEventListener('submit', e => {
   const f = e.target.closest('form[data-form]'); if (!f) return;
   e.preventDefault();
   try { Uso.tasto('modulo-' + f.dataset.form); } catch {}
+  if (f.dataset.form === 'contanti') f.dataset.voce = (e.submitter && e.submitter.value) || '';
   conAnnulla(() => inviaModulo(f));
 });
 function inviaModulo(f) {
@@ -1780,6 +1813,16 @@ function inviaModulo(f) {
     // il segno resta quello di prima, salvo che tu scriva + o -
     const segno = /^\s*[+-]/.test(d.importo) ? Math.sign(v) : Math.sign(m.importo) || -1;
     m.importo = arr(Math.abs(v) * segno); m.corretta = 'scritta da te'; m.cifraOk = true; scrivoCifra = null; salva(); disegna(); return avviso('Cifra salvata.');
+  }
+  if (tipo === 'contanti') {
+    const v = numero(d.importo), [cat, nome] = String(f.dataset.voce || '').split('|');
+    if (!v || v < 0) return avviso('Scrivi quanto hai speso.');
+    if (!cat) { document.activeElement && document.activeElement.blur(); return avviso('Ora tocca per cosa li hai spesi.'); }
+    segnaContanti(v, cat, nome); return;
+  }
+  if (tipo === 'contanti-resto') {
+    const v = numero(d.resto); if (v == null || v < 0) return avviso('Scrivi quanti contanti ti erano rimasti.');
+    rispostaContanti(f.dataset.mese, Math.round(v * 100) / 100); return;
   }
   if (tipo === 'scrivi') { if (String(d.testo || '').trim()) scrivi(f.dataset.id, String(d.testo)); return; }
   if (tipo === 'saldo') { const v = numero(d.saldo); if (v == null) return avviso('Scrivi un numero.'); stato.saldoManuale = { valore: v, data: M.oggiISO(), il: Date.now() }; avviso('Saldo salvato.'); }

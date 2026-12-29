@@ -50,7 +50,6 @@ export function voceDi(m, elenco, chiaviFisse = new Set()) {
     return elenco.some(v => v.id === 'revolut') && (m.gruppo === 'spesa' || m.gruppo === 'trasferimento' || m.gruppo === 'entrata') ? 'revolut' : null;
   }
   if (m.gruppo === 'investimento') return m.nascosto ? null : m.importo < 0 && elenco.some(v => v.id === 'investimenti') ? 'investimenti' : null;
-  if (m.gruppo === 'prelievo') return c('contanti');
   if (m.gruppo !== 'spesa') return null;
   const cat = String(m.cat || '').toLowerCase();
   const mia = elenco.find(v => v.nome.toLowerCase() === cat);

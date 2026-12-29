@@ -1,5 +1,13 @@
 [
  {
+  "ver": "1.25.0",
+  "il": "2026-12-29",
+  "cosa": [
+   "Nuovo «Contanti» in Home: scrivi quanto, tocca per cosa, ed è segnata. Le spese che rifai spesso si ripetono con un tocco.",
+   "Il prelievo va nel portafoglio, non tra le spese. A fine mese ti chiedo una volta sola quanto ti è rimasto: quello che manca finisce in «Contanti non segnati»."
+  ]
+ },
+ {
   "ver": "1.24.0",
   "il": "2026-12-29",
   "cosa": [

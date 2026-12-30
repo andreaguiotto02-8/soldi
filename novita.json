@@ -1,5 +1,12 @@
 [
  {
+  "ver": "1.28.0",
+  "il": "2026-12-30",
+  "cosa": [
+   "Copia di sicurezza automatica, nel tuo archivio privato e chiusa a chiave. Se si svuota Chrome, rimetti la chiave nella Centrale e i dati tornano da soli."
+  ]
+ },
+ {
   "ver": "1.27.0",
   "il": "2026-12-29",
   "cosa": [

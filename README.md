@@ -4,7 +4,7 @@ Piccola app personale per leggere l'estratto conto di Trade Republic (PDF o CSV)
 
 **Questo archivio contiene SOLO il codice.** Nessun estratto conto, nessun dato bancario.
 
-- Tutto viene elaborato nel browser: i file caricati restano sul dispositivo (memoria locale del browser) e non vengono mai inviati a server o servizi esterni. Un blocco di sicurezza (Content-Security-Policy `connect-src 'self' https://api.anthropic.com`) impedisce all'app di contattare altri siti.
+- Tutto viene elaborato nel browser: i file caricati restano sul dispositivo (memoria locale del browser) e non vengono mai inviati in chiaro. Una copia di sicurezza automatica, chiusa a chiave sul telefono (AES-256), va nell'archivio privato (`copia.js`). Un blocco di sicurezza (Content-Security-Policy `connect-src 'self' https://api.anthropic.com`) impedisce all'app di contattare altri siti.
 - Consigli sugli investimenti (facoltativi, `consigli.js`): solo quando l'utente preme il pulsante, l'app manda a Claude un riassunto di **soli totali arrotondati** (niente movimenti, esercenti, nomi di titoli, ISIN, date). Il testo esatto è visibile prima dell'invio. Serve una chiave API personale, salvata solo nel browser e mai nella copia di sicurezza; in alternativa il riassunto si copia e si incolla a mano in Claude.
 - L'app non accede ai conti e non esegue operazioni: legge solo il file che carichi tu.
 - Le indicazioni sugli investimenti sono informative, non consigli finanziari personalizzati.

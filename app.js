@@ -1,5 +1,6 @@
 // Soldi — spese e investimenti (prima versione, solo Trade Republic).
-// I dati restano SOLO in questo browser (memoria del telefono). Unica eccezione, solo se Otto preme il pulsante:
+// I dati restano in questo browser (memoria del telefono), con una copia CHIUSA A CHIAVE nell'archivio privato (copia.js).
+// In chiaro escono solo i totali per Willy (willy.js) e, solo se Otto preme il pulsante,
 // i consigli sugli investimenti, che mandano a Claude un riassunto di soli totali arrotondati (vedi consigli.js).
 'use strict';
 import * as M from './motore.js';
@@ -23,8 +24,9 @@ import * as GR from './grosse.js';
 import * as CO from './contanti.js';
 import * as AZ from './amazon.js';
 import * as WI from './willy.js';
+import * as CA from './copia.js';
 
-export const VERSIONE = '1.27.0';
+export const VERSIONE = '1.28.0';
 // solo per le prove: spegne il taglio del 1/11/2026 (le prove usano estratti finti del 2025)
 if (new URLSearchParams(location.search).has('tutto')) M.OPZIONI.inizioDati = '0000-00-00';
 // Finché non c'è un estratto che copre tutto dicembre 2026 l'app raccoglie e ordina i dati senza giudizi (decisione di Otto, 29/12/2026).
@@ -57,7 +59,7 @@ let pulitiAvvio = 0, vecchiAvvio = 0;
   if (pulitiAvvio) { if (veri) stato.demo = false; try { localStorage.setItem(CHIAVE, JSON.stringify(stato)); } catch {} }
 })();
 function carica() { try { return Object.assign(vuoto(), JSON.parse(localStorage.getItem(CHIAVE)) || {}); } catch { return vuoto(); } }
-function salva() { try { localStorage.setItem(CHIAVE, JSON.stringify(stato)); totaliPerWilly(); return true; } catch (e) { avviso('Memoria del telefono piena: non riesco a salvare.'); return false; } }
+function salva() { try { localStorage.setItem(CHIAVE, JSON.stringify(stato)); totaliPerWilly(); CA.presto(); return true; } catch (e) { avviso('Memoria del telefono piena: non riesco a salvare.'); return false; } }
 
 let A = null; // analisi corrente
 let meseScelto = null, filtroCat = '', ultimaCat = ''; // ultimaCat: la categoria dell'ultima spesa segnata (così basta un tocco in meno)
@@ -1297,6 +1299,21 @@ async function provaArchivio() {
   esitoArchivio = r.errore || (!date.length ? 'La chiave apre l’archivio, ma non ci sono prezzi.' : `Funziona. ${PR.quandoPrezzo(date[date.length - 1])}.`);
   disegna();
 }
+// Copia automatica chiusa a chiave: a che punto è, il codice di recupero, e la scelta quando ce ne sono due.
+function corpoCopia() {
+  const c = CA.info(), quando = i => new Date(i).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }), fino = c.il ? ` Ultima copia: ${esc(quando(c.il))}.` : '';
+  const testo = {
+    ok: '<b>Copia automatica attiva.</b>' + fino, ripresa: '<b>Copia automatica attiva.</b> Ho ripreso i tuoi dati da lì.' + fino, vuota: 'Copia automatica pronta: parte quando carichi l\'estratto.', demo: 'I dati finti non vengono copiati.',
+    nochiave: 'Copia automatica spenta: apri la Centrale su questo telefono e metti la sua chiave.', chiavescaduta: 'Copia automatica ferma: la chiave della Centrale è scaduta.' + fino, noaccesso: 'Copia automatica ferma: la chiave della Centrale non apre l\'archivio.' + fino,
+    rete: 'Copia automatica in attesa di internet.' + fino, illeggibile: 'Copia automatica ferma: la copia nell\'archivio non si legge e non la tocco.', memoria: 'Memoria del telefono piena: non riesco a riprendere la copia.', nonsipuo: 'Questo browser non sa fare la copia automatica.',
+    'serve-codice': 'C\'è una copia, ma per aprirla serve il codice di recupero.', 'codice-sbagliato': 'Il codice non apre la copia: ricontrollalo.', scegli: 'Ci sono due versioni dei tuoi dati: scegli quale tenere.'
+  }[c.stato] || 'Copia automatica: la preparo…';
+  return `<p>${testo}</p>` +
+    (c.attesa && c.attesa.tipo === 'scegli' ? `<p class="piccolo">Nell'archivio: ${c.attesa.n} movimenti, copia del ${esc(quando(c.attesa.il))}. Qui: ${stato.movimenti.length} movimenti.</p><button class="btn" data-az="copia-riprendi">Riprendi quella dell'archivio</button><button class="btn" data-az="copia-nuova">Tieni quella di questo telefono</button><p class="nota">Quella dell'archivio, se non la scegli, resta da parte. Quella del telefono no.</p>` : '') +
+    (c.attesa && c.attesa.tipo === 'codice' ? `<form data-form="copia-codice" class="form"><label>Codice di recupero<input name="codice" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-…"></label><button class="btn">Apri la copia</button></form><button class="btn" data-az="copia-nuova">Non ho il codice: comincia una copia nuova</button>` : '') +
+    `<p class="piccolo">La copia sta nel tuo archivio privato online e parte già chiusa: senza la chiave della Centrale o il codice di recupero non si legge.</p>` +
+    (c.codice ? `<details><summary>Codice di recupero</summary><p><b style="word-break:break-all;user-select:all">${esc(c.codice)}</b></p><p class="nota">Serve solo se perdi la chiave della Centrale. Salvalo dove tieni le password, mai in una chat.</p></details>` : '');
+}
 // Dati: gli estratti caricati, la copia di sicurezza, ricominciare. (Stipendio, nome e privacy sono in Impostazioni.)
 function pDati() {
   const files = stato.file.length ? `<ul class="movimenti">${stato.file.map(f => `<li><div><b>${esc(f.nome)}</b><small>dal ${dataBreve(f.da)} al ${dataLunga(f.a)} · caricato il ${dataBreve(f.il.slice(0, 10))}</small></div><span>${f.n} mov.${f.cid ? ` <button class="mini" data-az="togli-file" data-cid="${esc(f.cid)}">Togli</button>` : ""}</span></li>`).join('')}</ul>` : '';
@@ -1307,7 +1324,7 @@ function pDati() {
   return schedaPeriodo() + carica +
     (stato.file.length ? voce('file', 'Estratti caricati', files + stato.file.filter(f => f.riepilogo).map(f => `<h3>${esc(f.nome)}</h3>${bloccoRiepilogo(f.riepilogo, f.righe)}`).join('')) : '') +
     (stato.file.some(f => f.controllo) ? voce('controllo', 'Controllo cifre', stato.file.filter(f => f.controllo).map(f => riquadroControllo(f.nome, f.controllo)).join('')) : '') +
-    voce('copia', 'Copia di sicurezza', `<p class="piccolo">I dati stanno solo su questo telefono: se cambi telefono si perdono. Puoi salvarne una copia in un file.</p>
+    voce('copia', 'Copia di sicurezza', corpoCopia() + `<p class="piccolo">In più puoi salvarne una in un file.</p>
       <button class="btn" data-az="esporta">Salva una copia</button>
       <label class="btn">Ripristina una copia<input type="file" accept=".json,application/json" data-ripristina hidden></label>`) +
     voce('condividi', 'Dal menu «Condividi»', `<p class="piccolo">In Trade Republic apri l'estratto, tocca <b>Condividi</b> e scegli <b>Soldi</b>: lo leggo subito.</p><p class="nota">Serve Soldi installata sul telefono (Chrome → ⋮ → «Aggiungi a schermata Home»). Il file viene tolto appena letto.</p>`) +
@@ -1330,6 +1347,7 @@ function pImpostazioni() {
       <p class="nota">${!WI.collegamento() ? 'Su questo telefono non trovo Willy: per ora non parte niente.' : !analisi() ? 'Parte con l\'estratto di dicembre.' : WI.quando() ? 'Ultimo invio: ' + esc(new Date(WI.quando()).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })) + '.' : 'Ancora niente inviato.'} Se lo spegni, cancello anche quello che Willy sa già.</p>`) +
     voce('privacy', 'Privacy e limiti', `<ul class="punti">
       <li>Gli estratti conto vengono letti <b>solo su questo telefono</b>. L'app non ha un server e non manda i tuoi movimenti a nessuno (è bloccata anche tecnicamente: parla solo con il proprio sito, con Claude, con i siti dei prezzi (CoinPaprika e Alpha Vantage), con il tuo archivio privato su GitHub e con Willy).</li>
+      <li>Nel tuo <b>archivio privato</b> va da sola una copia di sicurezza, chiusa a chiave prima di partire: lì nessuno può leggerla senza la tua chiave.</li>
       <li>A <b>Willy</b> arrivano solo i totali di spesa per categoria e per mese. Puoi spegnerlo qui sopra.</li>
       <li>Solo se premi «Chiedi a Claude» in Investimenti, parte un riassunto di <b>soli totali arrotondati</b>, che puoi leggere prima. Niente movimenti, negozi, nomi o date.</li>
       <li>L'app non entra nel conto e non muove soldi: legge solo il file che carichi tu.</li>
@@ -1776,8 +1794,10 @@ function azioneClick(b) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `soldi-copia-${M.oggiISO()}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } else if (az === 'cancella') {
-    if (confirm('Cancello tutti i dati di questa app da questo telefono? Restano solo le risposte sulle categorie. (Gli estratti conto originali non vengono toccati.)')) { stato = vuotoConRisposte(stato); ultimaRisposta = null; salva(); try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} TI.dimentica(); PR.togliChiaveArchivio(); location.hash = '#oggi'; disegna(); avviso('Dati cancellati.'); }
+    if (confirm('Cancello tutti i dati di questa app da questo telefono? Restano solo le risposte sulle categorie e, nell\'archivio privato, la copia di prima chiusa a chiave. (Gli estratti conto originali non vengono toccati.)')) { stato = vuotoConRisposte(stato); ultimaRisposta = null; salva(); try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} TI.dimentica(); PR.togliChiaveArchivio(); location.hash = '#oggi'; disegna(); avviso('Dati cancellati.'); }
   } else if (az === 'chiedi-claude') chiediConsiglio();
+  else if (az === 'copia-riprendi') { if (confirm('Riprendo i dati dell\'archivio? Prendono il posto di quelli su questo telefono.')) CA.sincronizza({ riprendi: true }); }
+  else if (az === 'copia-nuova') CA.sincronizza({ nuova: true });
   else if (az === 'togli-chiave') { try { localStorage.removeItem(CHIAVE_CLAUDE); } catch {} disegna(); avviso('Chiave tolta da questo telefono.'); }
   else if (az === 'togli-chiave-archivio') { PR.togliChiaveArchivio(); esitoArchivio = ''; disegna(); avviso('Chiave tolta da questo telefono.'); }
   else if (az === 'togli-chiave-prezzi') { TI.dimentica(); erroreTitoli = ''; disegna(); avviso('Codice tolto da questo telefono.'); }
@@ -1818,6 +1838,7 @@ document.addEventListener('submit', e => {
 function inviaModulo(f) {
   const d = Object.fromEntries(new FormData(f));
   const tipo = f.dataset.form;
+  if (tipo === 'copia-codice') { CA.sincronizza({ codice: d.codice }); return; }
   if (tipo === 'cerca-titolo') { if (String(d.testo || '').trim()) daAbbinare = null; cercaTitolo(f.dataset.chiave, String(d.testo).trim()); return; }
   if (tipo === 'chiave-archivio') {
     const k = String(d.chiave || '').trim();
@@ -1992,4 +2013,14 @@ async function riceviCondivisi() {
 riceviCondivisi();
 tutorialAllAvvio();
 prezziAllAvvio(); ordiniAllAvvio(); totaliPerWilly();
+try { navigator.storage.persist().catch(() => {}); } catch {} // il telefono non deve togliere i dati da solo
+CA.avvia({
+  leggi: () => stato,
+  applica: d => { stato = Object.assign(vuoto(), d); return salva(); },
+  dopo: s => {
+    if (s === 'ripresa') { disegna(); avviso('Ho ripreso i tuoi dati dalla copia automatica.'); }
+    else if (vista() === 'dati' && !inLettura && !inSospeso) disegna();
+    if ((s === 'scegli' || (s === 'serve-codice' && !stato.movimenti.length)) && vista() !== 'dati') avviso('C\'è una tua copia nell\'archivio: vai in Dati › Copia di sicurezza.');
+  }
+});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});

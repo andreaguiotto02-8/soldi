@@ -1,5 +1,12 @@
 [
  {
+  "ver": "1.28.1",
+  "il": "2027-01-02",
+  "cosa": [
+   "Se lo stipendio arriva prima della fine del mese, basta l'estratto dal 1° all'ultimo giorno: lo stipendio vale per il mese dopo."
+  ]
+ },
+ {
   "ver": "1.28.0",
   "il": "2026-12-30",
   "cosa": [

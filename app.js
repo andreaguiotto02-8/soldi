@@ -26,7 +26,7 @@ import * as AZ from './amazon.js';
 import * as WI from './willy.js';
 import * as CA from './copia.js';
 
-export const VERSIONE = '1.28.0';
+export const VERSIONE = '1.28.1';
 // solo per le prove: spegne il taglio del 1/11/2026 (le prove usano estratti finti del 2025)
 if (new URLSearchParams(location.search).has('tutto')) M.OPZIONI.inizioDati = '0000-00-00';
 // Finché non c'è un estratto che copre tutto dicembre 2026 l'app raccoglie e ordina i dati senza giudizi (decisione di Otto, 29/12/2026).
@@ -170,7 +170,7 @@ function comeScaricare() {
   return `<details class="aiuto"><summary>Come scarico l'estratto?</summary>
     <ol><li>In Trade Republic tocca il tuo <b>profilo</b>.</li>
     <li>Apri <b>Estratti conto</b> → <b>Esportazione operazioni</b>.</li>
-    <li>Scegli il periodo: dal <b>1° del mese scorso</b> al giorno dello <b>stipendio</b>.</li>
+    <li>Scegli il periodo: dal <b>1° all'ultimo giorno del mese scorso</b>. Se lo <b>stipendio</b> è arrivato dopo, fino a quel giorno.</li>
     <li>Torna qui e tocca <b>Carica estratto</b>. Va bene anche <b>Condividi → Soldi</b>.</li></ol>
     <p class="nota">Tengo le spese dei mesi finiti; dei primi giorni del mese nuovo solo lo stipendio. I giorni ripetuti non contano due volte.</p></details>
     <details class="aiuto"><summary>E PayPal?</summary>
@@ -252,10 +252,10 @@ const rigaSaldoIniz = () => {
 };
 // Le cose da guardare (cifre dubbie, addebiti in arrivo, domande…): [pagina, testo, azione].
 function bloccoEstratto() {
-  const pe = A && A.fineDati ? M.promemoriaEstratto(A.fineDati, A.oggi) : null;
+  const pe = A && A.fineDati ? M.promemoriaEstratto(A.copre > A.fineDati ? A.copre : A.fineDati, A.oggi) : null;
   if (!pe) return '';
   return `<a class="blocco-tocca" href="#dati" data-da="oggi"><span class="et">Promemoria</span>
-    <b>${esc(pe.testo)}</b><small>${pe.nuovo ? 'Dal 1° del mese scorso al giorno dello stipendio. Se usi PayPal, anche il suo file CSV.' : 'Condividi il file da Trade Republic a Soldi, oppure tocca qui.'}</small>${FRECCIA}</a>`;
+    <b>${esc(pe.testo)}</b><small>${pe.nuovo ? 'Dal 1° all’ultimo giorno del mese scorso. Se lo stipendio è arrivato dopo, fino a quel giorno. Se usi PayPal, anche il suo file CSV.' : 'Condividi il file da Trade Republic a Soldi, oppure tocca qui.'}</small>${FRECCIA}</a>`;
 }
 function coseDaControllare() {
   const v = [];
